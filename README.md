@@ -1,97 +1,172 @@
 # Git desk for DeepSeek Harness
 
-A Git tab in the Harness right sidebar. It opens on demand from the Start guide or tab strip, follows the session's workspace, and lists every repository under it, so a project with several repositories works without leaving the conversation. It shows full-file diffs, stages files and blocks, creates and switches branches, commits, syncs, stashes, and reads history.
+![Git desk banner](https://raw.githubusercontent.com/P4rthPat3l/dsh-git-desk/main/docs/screenshots/banner.png)
 
-![Horizontal mode tabs over the file list and the split diff](docs/screenshots/overview-dark.png)
+[![npm version](https://img.shields.io/npm/v/dsh-git-desk)](https://www.npmjs.com/package/dsh-git-desk)
+[![license](https://img.shields.io/npm/l/dsh-git-desk)](https://github.com/P4rthPat3l/dsh-git-desk/blob/main/LICENSE)
 
-![The Git tab docked next to the conversation, staged files and the AI commit menu open](docs/screenshots/app-window-dark.png)
+Git in the DeepSeek Harness right sidebar: full-file diffs, block staging, commits, history, branches, stash, and sync.
+
+Git desk adds a Git tab beside the conversation. It follows the session's working directory, including a linked worktree, and finds every repository under the workspace. The diff shows the whole file on both sides. Stage a file or one block, then commit, merge, rebase, stash, or read history without leaving the window. Git runs on the host, so the browser never shells out.
+
+## Contents
+
+- [Install](#install)
+- [Open the panel](#open-the-panel)
+- [What you can do](#what-you-can-do)
+- [Screenshots](#screenshots)
+- [Settings](#settings)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [Privacy and security](#privacy-and-security)
+- [Limits](#limits)
+- [Troubleshooting](#troubleshooting)
+- [Development](#development)
+- [Documentation](#documentation)
+- [License](#license)
 
 ## Install
 
-The npm package name is `dsh-git-desk`. Add it to the current DSH profile with the plugin manager, then reload the window. For a local checkout, link this folder into the `web` profile as `dsh-git-desk` and reload.
+You need DeepSeek Harness, either the desktop app or `dsh web`, Git 2.31 or newer on `PATH`, and a repository to open. An install from the command line also needs the `dsh` and `pnpm` binaries.
 
-## Open it
+**From the plugin manager.** Open **Plugins**, press **Add plugin**, enter `dsh-git-desk`, and press **Install**.
 
-1. Reload the window once. In the desktop app, `Ctrl+R` reloads the current page. Use a hard reload if the old sidebar entry is still visible.
-2. Open the Git tab from the **Git changes** card in the right sidebar Start guide, or use the add control in the tab strip.
-3. Switch sessions and the tab follows the new session's workspace.
+**From the command line.** Run this against the profile you boot:
 
-The tab is not a global panel. It does not sit above the Workspace session list.
+```bash
+dsh plugin --profile web add dsh-git-desk
+```
 
-![Right-sidebar Git tab, changes list](docs/screenshots/changes-dark.png)
+**From a checkout.** Clone the repository and link the folder instead of the registry package:
 
-![Repository picker, two repositories in one workspace](docs/screenshots/repo-menu-dark.png)
+```bash
+git clone https://github.com/P4rthPat3l/dsh-git-desk.git
+cd dsh-git-desk
+dsh plugin --profile web add link:$PWD
+```
 
-![Split diff in the right sidebar, two arrows per block](docs/screenshots/unstaged-dark.png)
+The install adds the bundle to `dsh.profile.bundles`, so DeepSeek Harness loads it at boot. Restart the app so the host half loads, then reload the window for the client bundle. If the tab is still missing, check that `dsh-git-desk` is listed under **Plugins > Installed** and that the running app uses the profile you installed into.
 
-![Unstaged split diff with per-block arrows and the commit box](docs/screenshots/split-diff-dark.png)
+## Open the panel
 
-## What it does
+Press the Git button in the session header. The tab opens in the right sidebar; press the button again to collapse the column. The same tab is on the **Git changes** card in the Start guide and in the tab strip.
 
-- **Repositories.** Every repository in the workspace is listed. The header picker scopes the whole panel, including its remote, branches, and sync. When the workspace has no repository, the panel offers to initialize one.
-- **Changes.** Conflicts, Staged, and Unstaged groups. A file with both kinds appears in both groups with `↕`.
-- **Multi-select.** Cmd-click on macOS, or Ctrl-click elsewhere, toggles files; Shift-click selects a contiguous range in one section. Ctrl/Cmd+Space and Shift+Space do the same from the keyboard. At two or more selected files a bar above the list shows the count and stages, unstages, or discards the whole selection in one request. A plain click still opens one diff, conflicts cannot join a batch, and a successful action clears the batch. In the compact layout a modifier click keeps the list on screen so the bar stays reachable.
-- **Bulk staging.** Each section header has one icon for the whole section. The plus stages every unstaged file, the minus unstages every staged file, both in a single request. The tooltip names the action. Conflicted files are excluded until they are resolved. A rename sends both of its paths, so the section empties completely.
-- **Full-file diff.** Both sides show the entire file, line 1 to the last line. No unchanged runs are collapsed.
-- **Change navigation.** The toolbar shows which change you are reading and how many the file has. The arrows jump to the previous or next change and keep both sides aligned.
-- **Change marks.** A thin rail on the right edge of the diff scrollbar draws one short tick per change block, green for an addition, red for a deletion, and blue for a modification, so a change far outside the viewport stays visible while scrolling. The split diff positions ticks by row; the unified diff spans a modified row's removed and added lines. The rail is decorative and takes no pointer events.
-- **Tooltips.** Every icon-only control shows a native tooltip with the same text as its accessible name, so the sync, layout, and staging icons read without guessing.
-- **Two comparisons.** Staged compares `HEAD` to `Staged` with one arrow per block. Unstaged compares `Staged` to `Local` with two arrows per block.
-- **Syntax colors.** Both sides of the split diff and the unified diff color code with the file's CodeMirror grammar and the host token palette, so a file reads the same here as in the Files editor and the native preview. The grammars load on first use. A file over 4,000 lines or 200,000 characters, an unknown suffix, and the conflict and binary views render plain.
-- **Block actions.** Left arrow stages a local block. Right arrow in the unstaged diff reverts the block to the staged version after confirmation. Right arrow in the staged diff unstages the block.
-- **Discard.** The trash control in the diff header restores the selected file to the last commit, or deletes it when it is untracked, after a confirmation. This cannot be undone. A batch discard names every path in one confirmation and sends one request.
-- **Commit.** Message, amend toggle, skip hooks toggle, and commit button. The button is disabled until something is staged and no conflict remains. Skip hooks commits with `--no-verify` when a hook is broken.
-- **AI commit actions.** The sparkle button next to Commit offers two actions. **Write a commit message** reads the staged patch and fills the message field. **Create a branch and commit** generates the message, derives the branch name, and opens the branch dialog for confirmation. Both use the model selected in Settings and run only when you click them.
-- **Branches.** The header menu searches local and remote branches, switches local branches, and creates a branch from `HEAD` without a commit. Choosing a remote branch creates a local tracking branch. The commit box still offers **Branch** for create-and-commit.
-- **Branch and commit.** Creates a branch from the current `HEAD`, commits only the staged changes, and leaves Push as the next action.
-- **Sync.** Fetch, pull, and push appear once in the header. Ahead and behind counts appear on push and pull only when they are not zero. Pull fast-forwards only. When local changes would be overwritten, pull stashes them, retries, and restores them with staged files still staged. A conflicting restore keeps the stash, switches to Changes, and shows a notice that stays until it is closed or another sync runs.
-- **History.** Lanes, refs, author, relative time, commit detail, file list, and a read-only full-file diff preview in the right panel matching JetBrains ergonomics.
-- **Commit actions.** Right-click a commit, or use the actions control in the detail header, to undo the last commit, revert it, cherry-pick it onto the current branch, or reset the branch to it. Undo and revert open Changes with the message filled and the changes staged. Undo is refused for a pushed HEAD, revert and cherry-pick are refused for merge commits, and every action is refused while another operation is in progress. The menu states the reason on the disabled row.
-- **Stashes.** Stash one file from its diff header or multiple files from the Changes selection bar. The Stashes tab also lets you choose staged, unstaged, and untracked files. Stashing includes all staged and unstaged changes in each selected file. Renamed files are refused. Apply, pop, or drop the resulting Git stash from Stashes.
-- **Conflicts.** Marker view with `Accept ours` and `Accept theirs`. Commit is blocked until the conflict group is empty.
-- **Layout.** Changes, History, and Stashes are horizontal segmented tabs above a consistent two-panel body: the navigator on the left and the preview on the right. Below 900 pixels the navigator and diff take turns at full width. The split diff stays the default, with the two arrows in the center gutter and a draggable divider between the panes. The right pane is a preview at normal width; use the expand control for a full-width split, or switch to the unified diff.
-- **Theme.** Every color uses native `--dsw-alias-*` or `--dsw-specific-*` design system tokens. Dark and light follow the host.
+The panel belongs to the session. Switching sessions shows that session's checkout, and a session started with a worktree shows the worktree, marked **Worktree**. When the workspace holds several repositories, the header picker scopes changes, history, stashes, and sync to one of them.
 
-## Architecture
+## What you can do
 
-The client is a right-sidebar tab type. It registers a guide card, the tab body under `sidebar.right.pane.tab`, and the chip title under `sidebar.right.pane.tab.title`. The body resolves the current session's workspace and calls one authenticated Host channel, `/git-rpc`. The Host runs Git through `ctx.subprocess` with argv arrays and timeouts, and returns status and diff data. The client never runs Git.
+| Area | What it does |
+| --- | --- |
+| Changes | Conflicts, Staged, and Unstaged groups with add and delete counts. A file with both staged and local changes appears in both. Filter and stage or unstage from a row, or run the whole section from its header. |
+| Selection | Cmd-click, or Ctrl-click elsewhere, toggles files; Shift-click selects a range in one section. At two or more files a bar stages, unstages, or discards the selection in one request, and the diff header discards one file. |
+| Diff | The whole file on both sides, split or unified, with syntax colors from the file's CodeMirror grammar and the host token palette. The staged diff compares HEAD with the index, and the unstaged diff compares the index with the working tree. Unchanged lines are never collapsed. |
+| Change navigation | The toolbar shows the current change and the total, such as 2/5, and the arrows move to the previous or next one. A rail on the diff scrollbar marks every change: green for an addition, red for a deletion, blue for a modification. |
+| Block staging | The left arrow in an unstaged block stages it. The right arrow in an unstaged block reverts it to the staged version after a confirmation. The right arrow in a staged block unstages it. |
+| Commit | Message, amend, and skip hooks. Ctrl/Cmd+Enter commits from the message field. The button stays disabled until something is staged and no conflict remains. |
+| AI commit message | The sparkle menu writes a message from the staged patch and the last five commit subjects, or creates a branch and commits it. The model and the instructions come from **Settings > Git**. |
+| Branches | Search, switch, create from `HEAD`, or check out a remote branch with tracking. A branch row's menu merges it into the current branch or rebases the current branch onto it, with a replay preview, confirmed abort and skip, and a banner to finish the operation. |
+| Sync | Fetch, pull, and push with ahead and behind counts. Pull is fast-forward only; when local changes block it, it stashes them, retries, and restores them with the index intact. |
+| History | Graph lanes, refs, author, relative time, commit detail, changed files, and the commit's diff. Commit actions undo the last unpushed commit, revert, cherry-pick, or reset soft, mixed, or hard; a disabled row states the reason. |
+| Stash | Stash selected files from the diff header or the selection bar, or choose files in Stashes. Apply, pop, or drop the result. |
+| Conflicts | The working tree text with markers and branch-named Take controls. Commit stays blocked while the conflict group is not empty. |
+| Repositories | Every repository in the workspace plus its linked worktrees, one header picker, and Initialize when the workspace has no repository. |
 
-Writes rebuild the exact index blob from the versions the diff came from, verify both side hashes, and reject a stale block. The full file is always read on both sides.
+Every icon-only control has a native tooltip and an accessible name. The panel takes its colors from the host theme, so it follows light and dark.
 
-Commit messages can be written by the model selected in Settings. The Host sends the staged patch and the last five commit subjects to that provider only when the sparkle action runs. The message is cleaned to one `type(scope): summary` line before it reaches the field.
+## Screenshots
 
-Both halves are TypeScript. `src/host/` compiles to `dist/`, which is the package entry, and `src/client/` is bundled into `client.js` in the harness module-loader format. The shapes the two halves exchange are in `src/contract.ts`.
+![Changes with the staged and unstaged groups and the commit box](https://raw.githubusercontent.com/P4rthPat3l/dsh-git-desk/main/docs/screenshots/changes.png)
+
+Changes lists each group with its count. The row controls stage or unstage one file, the section header runs the whole section, and the commit box sits under the list.
+
+![A split diff of one file with syntax colors and the change rail](https://raw.githubusercontent.com/P4rthPat3l/dsh-git-desk/main/docs/screenshots/split-diff.png)
+
+A split diff of one file. Both sides show the whole file, the arrows step through changes, and the rail on the scrollbar marks every block.
+
+![History with the commit menu open](https://raw.githubusercontent.com/P4rthPat3l/dsh-git-desk/main/docs/screenshots/history-actions.png)
+
+History keeps the commit list, the selected commit's detail and files, and the commit menu. An unavailable action states its reason under the label.
+
+![Branch actions for a local branch](https://raw.githubusercontent.com/P4rthPat3l/dsh-git-desk/main/docs/screenshots/branch-actions.png)
+
+The actions on a branch row: check out, merge into the current branch, or rebase the current branch onto it.
+
+![The Git section in Settings](https://raw.githubusercontent.com/P4rthPat3l/dsh-git-desk/main/docs/screenshots/settings.png)
+
+**Settings > Git** holds the model and the instructions used by the AI commit message actions.
+
+## Settings
+
+**Settings > Git** has two fields:
+
+- **AI model** picks the provider and model for the commit message actions. The first option, **Same as Composer**, follows the model selected in the Composer, including later changes.
+- **Commit instructions** shapes the wording of the message. The title line keeps the `type(scope): summary` form and a short body is welcome. **Restore default** puts the shipped text back.
+
+Both are stored in this browser. The panel also stores its column widths, diff layout, and repository pick there, and a second browser profile starts from the defaults.
+
+## Keyboard shortcuts
+
+Four panel actions are in the native shortcut editor, at **Settings > General > Edit shortcuts** or Ctrl/Cmd+/. They start unassigned; record a key to use one.
+
+| Action | What it does |
+| --- | --- |
+| Open or collapse the Git panel | Opens the tab, or collapses the column when the panel is the visible tab. |
+| Stage all changes | Stages every unstaged file. |
+| Commit staged changes | Commits with the message in the field. |
+| Write the commit message with AI | Fills the message field from the staged patch. |
+
+A panel action is refused with a reason while the Git tab is closed or the action cannot run, so a recorded key never acts on a stale view.
+
+## Privacy and security
+
+- The browser never runs Git. It calls one authenticated host channel, `/git-rpc`, and the host runs Git with an argv array, no shell, and a timeout.
+- The host validates every repository path and refuses an unrelated checkout. A worktree of a workspace repository is the one path outside the workspace folder that it accepts.
+- The AI actions send the staged patch and the last five commit subjects to the model only when you pick a menu row. Reviewing and staging send nothing to a model.
+- Preferences are written to this browser's `localStorage`. No credential is stored, and the model fields hold identifiers only.
+
+## Limits
+
+- Stash is file-level; hunk-level stash is not implemented.
+- Conflicts resolve by whole side or in the editor. There is no three-pane merge editor.
+- Merge and rebase do not fetch automatically, and the panel never force pushes. A rebase of pushed commits has to be pushed outside the panel.
+- Multi-select has no arrow-key navigation. Tab reaches each row, Ctrl/Cmd+Space toggles one, and Shift+Space extends the range.
+- Discard has no undo. It is refused for a conflict, during another operation, and for a rename whose old path holds an unselected file. An untracked nested repository is left in place.
+- Symlinks, non-UTF-8 text, and text files over 5 MB are treated as binary.
+- Block arrows are hidden on a rename; use the file controls.
+- Large diffs are not virtualized. A side over 4,000 lines or 200,000 characters renders without syntax colors.
+- Worktrees are listed and followed, but the panel cannot create, remove, or prune them.
+- Interactive rebase, squash, tags, blame, pull requests, submodules, and LFS are out of scope.
+- While this plugin is installed, the session header hides the built-in change request button because both use a branch glyph. Its panel keeps its tab and opens from the tab strip.
+
+## Troubleshooting
+
+| Symptom | What to do |
+| --- | --- |
+| The Git button is missing | The client bundle did not load. Restart the app and reload the window, then confirm the bundle under **Plugins > Installed**. |
+| Git is not installed | Install Git, make it available on `PATH`, and press Refresh. |
+| Not a Git repository | Press **Initialize repository** at the workspace root, or pick an existing repository in the header. |
+| A branch says it is checked out in another worktree | Another worktree holds it. Switch to it there, or prune the worktree in Git. |
+| Merge or rebase is refused | A merge, rebase, revert, or cherry-pick is already running. Finish or abort it from the banner above the tabs. |
+
+## Development
+
+The plugin has two halves. The host is TypeScript in `src/host`, compiled with `tsc` into `dist`, which is the package entry. The browser half is bundled with esbuild from `src/client` into `client.js`, plus a lazy `client.highlight.js` chunk that holds the CodeMirror grammars. The shapes the two halves exchange live in `src/contract.ts`.
 
 ```bash
 npm install
-npm run typecheck  # strict tsc over src/host and src/client
-npm test           # host entry and route, bundle registration and first render
-npm run build      # compile dist/ and rebuild client.js
+npm run typecheck   # tsc over src/host and src/client
+npm test            # built bundle in jsdom, compiled host entry in Node
+npm run build       # compile dist/ and rebuild client.js
 ```
 
-The built output is committed, because the profile links this folder and the harness imports it without a build step. Edit `src/` and rebuild; never edit `dist/` or `client.js` by hand.
+The built output is committed because the profile links this folder and DeepSeek Harness imports it without a build step. Edit `src/`, run `npm run build`, and never edit `dist/` or `client.js` by hand.
 
-Details, endpoint table, and verification are in [`docs/implementation.md`](docs/implementation.md).
+## Documentation
 
-## Limits in this version
+- [Implementation notes](https://github.com/P4rthPat3l/dsh-git-desk/blob/main/docs/implementation.md): architecture, the endpoint table, and the verification runs.
+- [FEAT-001, Git integration](https://github.com/P4rthPat3l/dsh-git-desk/blob/main/docs/features/FEAT-001-git-integration.md): terms, contracts, business rules, and acceptance criteria for the panel.
+- [FEAT-002, panel preferences and key bindings](https://github.com/P4rthPat3l/dsh-git-desk/blob/main/docs/features/FEAT-002-panel-preferences.md): the settings page and the shortcut commands.
+- [FEAT-003, merge and rebase](https://github.com/P4rthPat3l/dsh-git-desk/blob/main/docs/features/FEAT-003-merge-and-rebase.md): operations, guards, and failure behavior.
 
-- The tab uses the current session's workspace path. A per-session `workingDirectory` override or a DSH worktree outside the workspace is not followed.
-- Stash is file-level. Hunk-level stash is not implemented.
-- Multi-select has no arrow-key navigation. Tab reaches each row, Ctrl/Cmd+Space toggles a row, and Shift+Space extends the range.
-- Discard has no undo. It is refused for a conflicted file, while another operation is in progress, and for a rename whose old path holds another file. An untracked nested repository is not deleted.
-- Commit messages and branch names are not generated by a model.
-- Conflict resolution is whole-side plus the marker view. There is no three-pane editor.
-- Block arrows are hidden on a rename; use the file buttons.
-- Symlinks, non-UTF-8 text files, and text files over 5 MB are treated as binary.
-- Large diffs are not virtualized yet.
+## License
 
-## Design package
-
-The interactive mockup is still the design reference:
-
-- [`mockup/index.html`](mockup/index.html) is a self-contained prototype with local fonts and no network calls.
-- [`docs/design-brief.md`](docs/design-brief.md) records placement, layout, interactions, decisions, and open questions.
-- [`docs/features/FEAT-001-git-integration.md`](docs/features/FEAT-001-git-integration.md) holds contracts, rules, acceptance criteria, and the implementation map.
-- [`docs/research/jetbrains-git.md`](docs/research/jetbrains-git.md) and [`docs/research/vscode-and-gui-clients.md`](docs/research/vscode-and-gui-clients.md) hold the evidence notes.
-
-The mockup palette approximates the harness theme. The plugin uses only host tokens.
+MIT. See [LICENSE](https://github.com/P4rthPat3l/dsh-git-desk/blob/main/LICENSE).
