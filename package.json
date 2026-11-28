@@ -63,7 +63,8 @@
   "scripts": {
     "build": "rm -rf dist && tsc -p src/host/tsconfig.json && node scripts/build.mjs",
     "typecheck": "tsc -p src/host/tsconfig.json --noEmit && tsc -p src/client/tsconfig.json",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "webcheck": "node scripts/dsh-web-check.mjs"
   },
   "devDependencies": {
     "@codemirror/lang-cpp": "^6.0.3",
