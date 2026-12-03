@@ -1,6 +1,6 @@
 import { preferences, writeCommitMessage } from './ai.js';
 import { GitError } from './exec.js';
-import { applyBlocks, branches, checkout, cherryPickCommit, commit, commitDetail, createBranch, createBranchAndCommit, discardPaths, discoverRepositories, diff, fetch, findRepository, initRepository, log, merge, operationAbort, operationContinue, pull, push, rebase, rebasePreview, rebaseSkip, recentSubjects, resetToCommit, resolveConflict, resolveRepository, revertCommit, sessionCheckout, stagePaths, stagedPatch, stashApply, stashDrop, stashList, stashPush, status, undoCommit, unstagePaths, } from './git.js';
+import { applyBlocks, branches, checkout, cherryPickCommit, commit, commitDetail, createBranch, createBranchAndCommit, deleteBranch, discardPaths, discoverRepositories, diff, fetch, findRepository, initRepository, log, merge, operationAbort, operationContinue, pull, push, rebase, rebasePreview, rebaseSkip, recentSubjects, resetToCommit, resolveConflict, resolveRepository, revertCommit, sessionCheckout, stagePaths, stagedPatch, stashApply, stashDrop, stashList, stashPush, status, undoCommit, unstagePaths, } from './git.js';
 /**
  * Read one field from a client payload.
  * @param payload the payload.
@@ -250,6 +250,12 @@ async function dispatch(ctx, runtime, endpoint, payload) {
             return checkout(runtime, root, {
                 branch: stringField(payload, 'branch'),
                 remote: valueOf(payload, 'remote') === true,
+            });
+        case 'deleteBranch':
+            return deleteBranch(runtime, root, {
+                branch: stringField(payload, 'branch'),
+                force: valueOf(payload, 'force') === true,
+                confirm: valueOf(payload, 'confirm') === true,
             });
         case 'merge':
             return merge(runtime, root, {

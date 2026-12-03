@@ -1833,6 +1833,52 @@ export async function checkout(runtime, root, options) {
     };
 }
 /**
+ * Delete one local branch.
+ * @param runtime the runtime helpers.
+ * @param root the repository root.
+ * @param options the deletion request.
+ * @returns the command output and fresh status.
+ */
+export async function deleteBranch(runtime, root, options) {
+    if (options.confirm !== true) {
+        throw new GitError('git/confirm-required', 'Deleting a branch needs confirmation.');
+    }
+    const snapshot = await readStatus(runtime, root);
+    refuseOperation(snapshot);
+    const name = branchArgument(options.branch);
+    if (snapshot.branch.name === name) {
+        throw new GitError('git/branch-invalid', 'Check out another branch before deleting this one.');
+    }
+    const local = await runtime.run(root, ['show-ref', '--verify', '--quiet', `refs/heads/${name}`]);
+    if (local.code !== 0) {
+        throw new GitError('git/branch-invalid', `The local branch ${name} no longer exists.`);
+    }
+    const here = await realOrSelf(runtime, root);
+    for (const worktree of await listWorktrees(runtime, root)) {
+        if (worktree.bare || worktree.branch !== name)
+            continue;
+        if ((await realOrSelf(runtime, worktree.path)) === here)
+            continue;
+        throw new GitError('git/branch-in-worktree', 'That branch is checked out in another worktree.', {
+            path: worktree.path,
+        });
+    }
+    const result = await runtime.run(root, ['branch', options.force === true ? '-D' : '-d', name]);
+    if (result.code !== 0) {
+        const message = result.stderr.trim() || result.stdout.trim() || 'Git could not delete the branch.';
+        if (options.force !== true && message.includes('not fully merged')) {
+            throw new GitError('git/branch-unmerged', `The branch ${name} has commits that are not merged.`, {
+                branch: name,
+            });
+        }
+        throw new GitError('git/branch-delete-failed', message);
+    }
+    return {
+        output: `${result.stdout}${result.stderr}`.trim(),
+        status: await readStatus(runtime, root),
+    };
+}
+/**
  * List the stashes.
  * @param runtime the runtime helpers.
  * @param root the repository root.

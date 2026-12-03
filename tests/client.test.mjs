@@ -352,6 +352,12 @@ async function renderPanel(t, options = {}) {
     if (endpoint === 'status') return snapshot(payload);
     if (endpoint === 'diff') return options.diff === undefined ? emptyDiff(payload) : options.diff(payload);
     if (endpoint === 'branches') return { branches };
+    if (endpoint === 'deleteBranch') {
+      if (options.deleteError === true && payload.force !== true) {
+        throw Object.assign(new Error('the branch is not fully merged'), { code: 'git/branch-unmerged' });
+      }
+      return { output: '', status: snapshot(payload) };
+    }
     if (endpoint === 'rebasePreview') {
       return options.preview ?? { commits: 2, pushed: 1, upstream: 'origin/feature' };
     }
@@ -1461,6 +1467,96 @@ test('AC-130: an operation started outside the panel shows a generic banner', as
   assert.match(panel.container.querySelector('.gitp-toast').textContent, /toast\.rebaseAborted/);
 });
 
+test('AC-140: the branch actions offer Delete for a local branch only', async (t) => {
+  const panel = await renderPanel(t, { t: tv });
+  await openBranchMenu(panel);
+  await openBranchActions(panel, 'feature');
+  const row = panel.container.querySelector('[data-action="delete"]');
+  assert.notEqual(row, null, 'a local branch offers Delete');
+  assert.equal(row.disabled, false);
+  assert.match(row.textContent, /branch\.delete feature/);
+  assert.match(row.textContent, /branch\.deleteHint/);
+
+  const remote = await renderPanel(t, { t: tv });
+  await openBranchMenu(remote);
+  await openBranchActions(remote, 'origin/release/0.24');
+  assert.equal(
+    remote.container.querySelector('[data-action="delete"]'),
+    null,
+    'a remote branch offers no Delete',
+  );
+
+  const held = await renderPanel(t, {
+    t: tv,
+    branches: [
+      { name: 'main', current: true, upstream: null, remote: false, worktree: null },
+      { name: 'feature', current: false, upstream: null, remote: false, worktree: null },
+      { name: 'held', current: false, upstream: null, remote: false, worktree: '/ws/.agents/worktrees/held' },
+    ],
+  });
+  await openBranchMenu(held);
+  await openBranchActions(held, 'held');
+  const heldRow = held.container.querySelector('[data-action="delete"]');
+  assert.equal(heldRow.disabled, true, 'a branch another worktree holds cannot be deleted');
+  assert.match(heldRow.title, /branch\.worktreeKind/);
+});
+
+test('AC-141: Delete confirms by name, Cancel sends nothing, and the confirm deletes the branch', async (t) => {
+  const panel = await renderPanel(t, { t: tv });
+  await openBranchMenu(panel);
+  await openBranchActions(panel, 'feature');
+  panel.container.querySelector('[data-action="delete"]').click();
+  await until(() => panel.container.querySelector('.gitp-modal-title') !== null, 'the delete confirm renders');
+  assert.equal(panel.container.querySelector('.gitp-modal-title').textContent, 'branch.deleteTitle feature');
+  assert.equal(panel.container.querySelector('.gitp-modal-sub').textContent, 'branch.deleteBody');
+  panel.container.querySelector('.gitp-modal-actions .gitp-btn:not(.is-danger)').click();
+  await until(() => panel.container.querySelector('.gitp-modal') === null, 'the delete confirm closes');
+  assert.equal(
+    panel.calls.filter((entry) => entry.endpoint === 'deleteBranch').length,
+    0,
+    'Cancel sends no delete',
+  );
+
+  await openBranchMenu(panel);
+  await openBranchActions(panel, 'feature');
+  panel.container.querySelector('[data-action="delete"]').click();
+  await until(() => panel.container.querySelector('.gitp-modal') !== null, 'the delete confirm returns');
+  panel.container.querySelector('.gitp-modal-actions .is-danger').click();
+  await until(() => panel.container.querySelector('.gitp-toast') !== null, 'the delete toast renders');
+  const calls = panel.calls.filter((entry) => entry.endpoint === 'deleteBranch');
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].payload, {
+    workspaceId: 'ws-1',
+    repo: '/ws',
+    branch: 'feature',
+    force: false,
+    confirm: true,
+  });
+  assert.match(panel.container.querySelector('.gitp-toast').textContent, /branch\.deleted feature/);
+});
+
+test('AC-142: an unmerged deletion asks again and the second confirm forces it', async (t) => {
+  const panel = await renderPanel(t, { t: tv, deleteError: true });
+  await openBranchMenu(panel);
+  await openBranchActions(panel, 'feature');
+  panel.container.querySelector('[data-action="delete"]').click();
+  await until(() => panel.container.querySelector('.gitp-modal') !== null, 'the delete confirm renders');
+  panel.container.querySelector('.gitp-modal-actions .is-danger').click();
+  await until(
+    () => panel.container.querySelector('.gitp-modal-title')?.textContent === 'branch.deleteUnmergedTitle',
+    'the force confirm renders',
+  );
+  assert.match(panel.container.querySelector('.gitp-modal-sub').textContent, /branch\.deleteUnmergedBody feature/);
+  assert.equal(panel.container.querySelector('.gitp-modal-actions .is-danger').textContent, 'branch.deleteUnmergedConfirm');
+  panel.container.querySelector('.gitp-modal-actions .is-danger').click();
+  await until(() => panel.container.querySelector('.gitp-toast') !== null, 'the delete toast renders');
+  const forces = panel.calls
+    .filter((entry) => entry.endpoint === 'deleteBranch')
+    .map((entry) => entry.payload.force);
+  assert.deepEqual(forces, [false, true]);
+  assert.match(panel.container.querySelector('.gitp-toast').textContent, /branch\.deleted feature/);
+});
+
 test('AC-115: the new strings exist in English and Chinese and the controls name themselves', async (t) => {
   const panel = await renderPanel(t, { t: tv });
   const english = panel.locales.find((entry) => entry.language === 'en');
@@ -1473,6 +1569,14 @@ test('AC-115: the new strings exist in English and Chinese and the controls name
     'branch.mergeInto',
     'branch.rebaseOnto',
     'branch.finishFirst',
+    'branch.delete',
+    'branch.deleteTitle',
+    'branch.deleteBody',
+    'branch.deleteConfirm',
+    'branch.deleteUnmergedTitle',
+    'branch.deleteUnmergedBody',
+    'branch.deleteUnmergedConfirm',
+    'branch.deleted',
     'merge.title',
     'merge.noFF',
     'rebase.title',

@@ -77,6 +77,7 @@ interface GitMethods {
   resetToCommit: ResetResult;
   branches: { branches: BranchInfo[] };
   checkout: OperationResult;
+  deleteBranch: OperationResult;
   merge: OperationResult;
   rebase: OperationResult;
   rebasePreview: RebasePreview;
@@ -331,6 +332,16 @@ const EN = {
   'branch.worktreeKind': 'Checked out in {worktree}',
   'branch.finishFirst': 'Finish the {operation} first.',
   'branch.detached': 'Check out a branch first.',
+  'branch.delete': 'Delete {branch}',
+  'branch.deleteHint': 'Removes the local branch. Git asks again when its commits are not merged.',
+  'branch.deleteTitle': 'Delete {branch}?',
+  'branch.deleteBody': 'The local branch is removed. The panel cannot undo it.',
+  'branch.deleteConfirm': 'Delete branch',
+  'branch.deleted': 'Deleted {branch}',
+  'branch.deleteUnmergedTitle': 'Delete unmerged commits?',
+  'branch.deleteUnmergedBody':
+    'The commits on {branch} are not on any other branch. Deleting the branch leaves them reachable only through the reflog.',
+  'branch.deleteUnmergedConfirm': 'Delete anyway',
   'operation.merge': 'merge',
   'operation.rebase': 'rebase',
   'operation.revert': 'revert',
@@ -687,6 +698,15 @@ const ZH = {
   'branch.worktreeKind': '已在 {worktree} 检出',
   'branch.finishFirst': '请先完成{operation}。',
   'branch.detached': '请先切换到一个分支。',
+  'branch.delete': '删除 {branch}',
+  'branch.deleteHint': '删除本地分支。如果提交未合并，Git 会再确认一次。',
+  'branch.deleteTitle': '删除 {branch}？',
+  'branch.deleteBody': '本地分支会被删除，面板内无法撤销。',
+  'branch.deleteConfirm': '删除分支',
+  'branch.deleted': '已删除 {branch}',
+  'branch.deleteUnmergedTitle': '删除未合并的提交？',
+  'branch.deleteUnmergedBody': '{branch} 上的提交不在任何其他分支上。删除分支后只能通过 reflog 找回。',
+  'branch.deleteUnmergedConfirm': '仍然删除',
   'operation.merge': '合并',
   'operation.rebase': '变基',
   'operation.revert': '还原',
@@ -4556,6 +4576,7 @@ interface BranchMenuProps {
   onCheckout: (name: string, remote: boolean) => void;
   onMerge: (name: string, remote: boolean) => void;
   onRebase: (name: string, remote: boolean) => void;
+  onDelete: (name: string) => void;
   onNew: () => void;
   onClose: () => void;
 }
@@ -4571,6 +4592,7 @@ function BranchMenu({
   onCheckout,
   onMerge,
   onRebase,
+  onDelete,
   onNew,
   onClose,
 }: BranchMenuProps) {
@@ -4687,7 +4709,7 @@ function BranchMenu({
       : (() => {
           const elsewhere = item.worktree !== null;
           const isCurrent = item.current === true;
-          const checkoutReason =
+          const unavailableReason =
             blocked ??
             (elsewhere
               ? t('branch.worktreeKind', { worktree: item.worktree ?? '' })
@@ -4727,7 +4749,7 @@ function BranchMenu({
               paths.branch,
               t('branch.checkout', { branch: item.name }),
               item.remote ? t('branch.checkoutRemoteHint') : t('branch.checkoutHint'),
-              checkoutReason,
+              unavailableReason,
               () => onCheckout(item.name, item.remote),
             ),
             actionRow(
@@ -4748,6 +4770,21 @@ function BranchMenu({
               branchReason,
               () => onRebase(item.name, item.remote),
             ),
+            item.remote
+              ? null
+              : h(
+                  React.Fragment,
+                  null,
+                  h('div', { className: 'gitp-popover-sep' }),
+                  actionRow(
+                    'delete',
+                    paths.trash,
+                    t('branch.delete', { branch: item.name }),
+                    t('branch.deleteHint'),
+                    unavailableReason,
+                    () => onDelete(item.name),
+                  ),
+                ),
           );
         })();
   const listPane = h(
@@ -6969,6 +7006,51 @@ function GitPanel({ call, t, useWorkspaces, useSessions, sessionId, useTabInfo, 
     }
   }
 
+  function askDeleteBranch(name: string): void {
+    if (busy !== null) return;
+    setBranchMenu(null);
+    setConfirm({
+      title: t('branch.deleteTitle', { branch: name }),
+      body: t('branch.deleteBody'),
+      confirmLabel: t('branch.deleteConfirm'),
+      danger: true,
+      run: () => void deleteBranch(name, false),
+    });
+  }
+
+  async function deleteBranch(name: string, force: boolean): Promise<void> {
+    setConfirm(null);
+    if (busy !== null || repoRoot === null) return;
+    setBranchBusy(true);
+    setError(null);
+    try {
+      const result = await call('deleteBranch', {
+        workspaceId: workspaceId,
+        repo: repoRoot,
+        branch: name,
+        force,
+        confirm: true,
+      });
+      applyStatus(result.status);
+      setBranchMenu(null);
+      setToast(t('branch.deleted', { branch: name }));
+    } catch (event) {
+      if (!force && codeOfFailure(event) === 'git/branch-unmerged') {
+        setConfirm({
+          title: t('branch.deleteUnmergedTitle'),
+          body: t('branch.deleteUnmergedBody', { branch: name }),
+          confirmLabel: t('branch.deleteUnmergedConfirm'),
+          danger: true,
+          run: () => void deleteBranch(name, true),
+        });
+      } else {
+        setError(failureOf(event));
+      }
+    } finally {
+      setBranchBusy(false);
+    }
+  }
+
   async function initRepo() {
     if (busy !== null) return;
     setBusy('init');
@@ -7250,6 +7332,7 @@ function GitPanel({ call, t, useWorkspaces, useSessions, sessionId, useTabInfo, 
           onCheckout: requestCheckout,
           onMerge: openMergeDialog,
           onRebase: (name, remote) => void openRebaseDialog(name, remote),
+          onDelete: askDeleteBranch,
           onNew: () => {
             setBranchMenu(null);
             setBranchError(null);

@@ -95,6 +95,7 @@ Every write returns a fresh status snapshot. The client renders only from that s
 | `resetToCommit` | `workspaceId`, `repo`, `hash`, `mode`, `confirm` | Output and status |
 | `branches` | `workspaceId`, `repo` | Local and remote branches |
 | `checkout` | `workspaceId`, `repo`, `branch`, `remote` | Output, status |
+| `deleteBranch` | `workspaceId`, `repo`, `branch`, `force`, `confirm` | Output, status; `git branch -d`, or `-D` with `force` |
 | `stashList`, `stashPush`, `stashApply`, `stashDrop` | Selection | Stashes and status |
 | `resolve` | `workspaceId`, `repo`, `path`, `side` | Status |
 | `aiMessage` | `workspaceId`, `repo`, `sessionId`, optional `model: { provider, model }`, optional `instruction` | `{ message, provider, model }`, where `message` is a title plus an optional body; `sessionId` reaches the model service as a routing field |

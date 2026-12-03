@@ -11,6 +11,7 @@ import {
   commitDetail,
   createBranch,
   createBranchAndCommit,
+  deleteBranch,
   discardPaths,
   discoverRepositories,
   diff,
@@ -321,6 +322,12 @@ async function dispatch(
       return checkout(runtime, root, {
         branch: stringField(payload, 'branch'),
         remote: valueOf(payload, 'remote') === true,
+      });
+    case 'deleteBranch':
+      return deleteBranch(runtime, root, {
+        branch: stringField(payload, 'branch'),
+        force: valueOf(payload, 'force') === true,
+        confirm: valueOf(payload, 'confirm') === true,
       });
     case 'merge':
       return merge(runtime, root, {

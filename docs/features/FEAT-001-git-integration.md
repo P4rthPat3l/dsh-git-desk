@@ -39,6 +39,8 @@ In scope for 0.6.0: status, file and block staging, commit, amend, file-level st
 
 0.18.0 adds four commit actions to History: undo the last commit, revert a commit, cherry-pick a commit, and reset the branch to a commit. Undo and revert return to Changes with the message filled, because that is where the panel already commits.
 
+A later change adds deleting a local branch from the branch actions pane. Deleting a remote branch stays out of scope: it is a network write to shared history and the pane has no remote choice there.
+
 Out of scope for 0.6.0: hunk-level stash, a three-pane merge editor, model-written commit messages and branch names, submodules, worktrees UI, interactive rebase, per-line staging, blame, signed-commit setup, pull requests, multiple repositories in one panel, LFS, binary diff rendering, file-history view.
 
 Out of scope for 0.18.0: drop commit, squash, fixup, edit commit message, tags, new branch at a commit, push all up to here, per-file revert, and revert of a merge commit. Each needs another dialog or a history rewrite the panel does not offer.
@@ -214,6 +216,7 @@ The implemented wire contract is JSON over the authenticated `/git-rpc` channel.
 | `log` | workspace | Up to 100 commits |
 | `commitDetail` | workspace, hash | Commit and files |
 | `branches`, `checkout` | workspace, branch | Read and switch |
+| `deleteBranch` | workspace, branch, force, confirm | `git branch -d`, or `-D` with force |
 | `stashList`, `stashPush`, `stashApply`, `stashDrop` | workspace, ref, paths | File-level stash |
 | `resolve` | workspace, path, side | Checkout one conflict side and stage it |
 | `undoCommit` | workspace, hash | `git reset --soft` to the parent |
@@ -232,7 +235,7 @@ Every command runs with `LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS
 | `dsh-git/src/host/index.ts` | Implemented | Host entry and `/git-rpc` registration |
 | `dsh-git/src/host/lib/exec.ts` | Implemented | Spawn, env, timeout, cancellation, filesystem reads for discovery |
 | `dsh-git/src/host/lib/parse.ts` | Implemented | Porcelain v2, numstat, hunks, full-file rows, log, stash |
-| `dsh-git/src/host/lib/git.ts` | Implemented | Repository discovery, status, diff, block writes, branch create and checkout, commit, file discard, sync, log, stash, conflicts |
+| `dsh-git/src/host/lib/git.ts` | Implemented | Repository discovery, status, diff, block writes, branch create, checkout, and delete, commit, file discard, sync, log, stash, conflicts |
 | `dsh-git/src/host/lib/rpc.ts` | Implemented | Endpoint dispatch, repository validation, workspace resolution |
 | `dsh-git/src/host/lib/http.ts` | Implemented | Authenticated JSON envelope |
 | `dsh-git/client.js` | Implemented | Right-tab body and title, session header button, repository picker, session auto-open, branch menu and new-branch dialog, Start-guide card, compact and wide layouts, split and unified diff, dialogs, locales, styles |
@@ -274,6 +277,7 @@ Every command runs with `LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS
 - BR-027. The commit box and the branch dialog offer Skip hooks. When it is checked, the host commits with `git commit --no-verify`; otherwise Git hooks run. The option defaults off, is not persisted, and applies to a normal commit, an amend, and a branch and commit. The host only skips hooks when the request asks for it.
 - BR-030. The AI message request carries the Session id as a routing field. It identifies the request to a provider that keeps a session affinity, such as OpenCode Go, and never adds conversation content: the prompt stays the staged patch and the recent subjects.
 - BR-029. A diff line is colored by the CodeMirror grammar for its file suffix, through the host's `--shiki-*` palette, so a file reads the same here and in the Files editor. The grammars live in a lazy chunk: the first paint is plain and the colors arrive when the chunk loads. An unknown or extensionless file, the conflict and binary views, and either side over 4,000 lines or 200,000 characters stay plain. Colors never change a row's text, and the word-diff background keeps the token colors of the changed range.
+- BR-031. Deleting a local branch requires `confirm: true`. The host refuses the current branch, a branch another worktree holds, and every delete while a merge, rebase, revert, or cherry-pick is in progress. A safe delete runs `git branch -d`; when Git reports the branch is not fully merged the host refuses with `git/branch-unmerged` and deletes only after a second request with `force: true`, which runs `git branch -D`. Remote branches are not offered.
 - BR-028. The Changes list can select several files. A plain click selects one and collapses the batch; Cmd-click, Ctrl-click, or Ctrl/Cmd+Space toggles one; Shift-click or Shift+Space selects the inclusive range inside one section, following the active filter. Changing the filter clears the batch. A batch bar appears at two or more selected files and offers Stage, Unstage, Discard, and Clear. Stage sends every selected unstaged path, Unstage every selected staged path, and Discard the unique selected paths with `confirm: true`, each in one request; a successful action clears the batch and closes the open diff. A conflicted file cannot join a batch, and a modified click on it does nothing. In the compact layout a modified click keeps the list mounted so the bar stays reachable. The row controls, section controls, and the diff header trash control keep their single-file behavior.
 
 ## 13. Acceptance criteria
@@ -376,6 +380,13 @@ Every command runs with `LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS
 | AC-133 | The unified diff draws one rail and maps a modified block to its removed and added lines, so the tick spans both. |
 | AC-134 | The rail sits outside the scroller, never intercepts pointer events, and leaves the scrollbar drag and the change navigation untouched. |
 | AC-135 | A conflict diff, a binary diff, and a diff with no blocks draw no rail. |
+| AC-136 | Deleting a merged local branch removes it and returns a fresh snapshot. Covered by [branches.test.mjs](../../tests/branches.test.mjs). |
+| AC-137 | Deleting an unmerged branch without force is refused with `git/branch-unmerged` and leaves the branch; a forced request deletes it. |
+| AC-138 | A delete without confirmation, the current branch, a missing branch, a remote-tracking name, and a branch checked out in another worktree are refused with their named codes and leave every branch alone. |
+| AC-139 | A merge in progress refuses a branch delete and leaves the branch. |
+| AC-140 | The branch actions pane offers Delete for a local branch and none for a remote branch, and disables it for a branch another worktree holds. Covered by [client.test.mjs](../../tests/client.test.mjs). |
+| AC-141 | Delete confirms by branch name; Cancel sends no request, and the confirm sends `deleteBranch` with `confirm: true` and `force: false` and shows the deleted toast. |
+| AC-142 | An unmerged refusal opens a second confirm; confirming sends `force: true` and shows the toast. |
 
 ## 14. Security and privacy
 
@@ -383,8 +394,9 @@ Every command runs with `LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS
 - SEC-002. Commands are argument arrays. No user input is interpolated into a shell.
 - SEC-003. Credentials are never read, logged, or stored. Authentication is delegated to the user's Git credential helper.
 - SEC-004. Diff and commit content may contain secrets. It stays local and is never sent to a model unless the user explicitly asks for a message. The two AI commit actions do exactly that: they send the staged patch and the last five commit subjects to the provider selected in Settings, and nothing else. The Session id travels alongside as a routing header for providers that ask for one; it names the request, not the conversation.
-- SEC-005. Push, pull, and branch checkout are the only network and state-moving operations, and each requires an explicit action.
+- SEC-005. Push and pull are the only network operations. Branch checkout, delete, merge, and rebase move refs, and each requires an explicit action.
 - SEC-006. Discard deletes local work. The host requires `confirm: true`, the client names the file in the dialog, and discard is refused for a conflicted file or while a merge, rebase, revert, or cherry-pick is in progress.
+- SEC-007. Deleting a local branch moves a ref. The host requires `confirm: true`, refuses the current branch and one another worktree holds, and refuses while an operation is in progress. An unmerged branch is deleted only when the client's second confirmation sends `force: true`.
 
 ## 15. Failure behavior
 
@@ -632,6 +644,35 @@ The change rail is an 8px, pointer-transparent column on the right edge of the d
 - One tick element per block. A pathological diff with thousands of one-line blocks adds that many nodes. The rows themselves are already one node per line.
 - If the host ever switches the panel to overlay scrollbars, the 8px rail would sit over the right padding of the code instead of a reserved scrollbar strip.
 
+### Deleting a local branch
+
+**Status: Implemented.** Built 2026-12-03. The package version moves with the release step, not this change.
+
+The branch actions pane could start a merge or a rebase on a branch but not remove one. The same pane now offers Delete for local branches.
+
+Behavior:
+
+- Delete sits below Rebase, separated from the three work actions. A remote branch shows no Delete, because deleting one is a network write to shared history and the pane has no remote choice.
+- The row is disabled with a reason when another worktree holds the branch or a merge, rebase, revert, or cherry-pick is running. The current branch has no actions button at all, so its reason appears only for a stale menu.
+- Delete opens a confirmation that names the branch. The host requires `confirm: true`, and Cancel sends nothing.
+- The host runs `git branch -d`. When Git reports the branch is not fully merged, the host refuses with `git/branch-unmerged` instead of running the force command. The client opens a second confirmation that says the commits remain only in the reflog, and its confirm sends `force: true`, which runs `git branch -D`.
+- A successful delete applies the returned status, closes the menu, and shows "Deleted {branch}". The working tree and the open file selection are untouched, and the next menu open re-reads the branch list.
+- The host refuses any delete while an operation is in progress, so a menu opened before the operation cannot delete a branch mid-merge.
+
+**Contract.** Endpoint `deleteBranch` with `workspaceId`, `repo`, `branch`, `force`, and `confirm`, returning `OperationResult`. No new shape in [contract.ts](../../src/contract.ts).
+
+**Acceptance criteria.** AC-136 to AC-142, in section 13.
+
+**Implementation map.** [git.ts](../../src/host/lib/git.ts) adds `deleteBranch`; [rpc.ts](../../src/host/lib/rpc.ts) adds the endpoint; [main.ts](../../src/client/main.ts) adds the row, both confirms, and the EN and ZH strings; [branches.test.mjs](../../tests/branches.test.mjs) and [client.test.mjs](../../tests/client.test.mjs) cover the cases.
+
+**Validation.** `npm run typecheck` and `npm run build` pass. `npm test` passes the four new host cases and the three new client cases. The suite also reports one failure in the pre-existing AC-098 divider case: the committed bundle fails it the same way in this environment (the pane `flex-grow` is read before the mount effect writes it), so it is not caused by this change and was left alone.
+
+**Risks.**
+
+- The unmerged decision reads Git's English message, `is not fully merged`. The runtime runs every command with `LC_ALL=C`, so the wording is stable; a localised Git without that environment would fall through to `git/branch-delete-failed` and the force retry would never be offered.
+- A forced delete leaves the commits reachable only through the reflog. The second confirmation says so, but the panel has no restore path.
+- Remote branch deletion is out of scope. The row is absent rather than disabled, so a remote branch carries no visible reason.
+
 ## 20. Rollout
 
 Install as a bundle and enable it in Plugins. Open the right sidebar, then the **Git changes** card in the Start guide. No migration. The browser stores the list width, the diff share, the layout choice, the AI preferences, and the repository pick.
@@ -660,6 +701,8 @@ These were open during design and are decided for 0.6.0.
 | Start-guide card | A `guide` entry on the `ctx.sidebarRightTabs` type, with the Git mark. |
 
 ## 23. Changelog
+
+- 2026-12-03: the branch actions pane deletes a local branch. The row is absent for remote branches, the actions are unavailable for the current branch, for a branch another worktree holds, and while an operation runs. The host requires `confirm: true` and refuses an unmerged branch with `git/branch-unmerged`; a second confirmation sends `force: true` and deletes it. Four host cases and three client cases were added.
 
 - 2026-11-21: 0.26.0. The diff scroll area gains a change rail: one short tick per change block on the right edge, green for an addition, red for a deletion, and blue for a modification. The split view positions ticks by diff row; the unified view maps a modified row to its removed and added lines. The rail is 8 pixels wide over the native scrollbar, takes no pointer events, adds no preference, and changes no host payload. Typecheck, build, and 91 tests pass; a harness render of the real bundle checked both layouts, and a scrollbar drag still works through the rail.
 
@@ -740,6 +783,7 @@ Status is partial: the core flows work, and the remaining gaps are named rather 
 | Repository without a repository | Done. Initialize is offered when the list is empty. Root initialization with existing repositories requires a warning. |
 | New branch without a commit | Done. The branch menu creates from HEAD and checks out; the host validates the name with `git check-ref-format`. |
 | Remote branch checkout | Done. `--track` creates the local tracking branch. |
+| Delete a local branch | Added. The branch actions pane offers Delete for local branches behind a confirmation; an unmerged branch needs a second confirm and the host force deletes only when asked. Covered by `tests/branches.test.mjs` and three cases in `tests/client.test.mjs`. |
 | Session auto-open | Disabled. The Git tab opens only on explicit user request, from the header button, the Start guide, or the tab strip. |
 | Session header button | Added in 0.15.0. Toggles the tab and shows its pressed state. Not checked in a live window. |
 | Built-in change request button | Hidden by a stylesheet rule that matches the host button's `data-forge-header` marker. The change request panel and its tab are untouched. The rule stops applying if the host renames that attribute. |
