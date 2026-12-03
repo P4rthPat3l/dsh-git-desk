@@ -3,10 +3,10 @@ id: FEAT-001
 title: Git integration
 status: active
 implementation_status: shipped_unverified
-version: 0.26.0
+version: 0.27.0
 owners: [Parth Patel]
 created: 2026-11-09
-last_updated: 2026-11-21
+last_updated: 2026-12-03
 last_verified_commit: none
 ---
 
@@ -646,7 +646,7 @@ The change rail is an 8px, pointer-transparent column on the right edge of the d
 
 ### Deleting a local branch
 
-**Status: Implemented.** Built 2026-12-03. The package version moves with the release step, not this change.
+**Status: Implemented.** Built 2026-12-03 in 0.27.0.
 
 The branch actions pane could start a merge or a rebase on a branch but not remove one. The same pane now offers Delete for local branches.
 
@@ -702,7 +702,7 @@ These were open during design and are decided for 0.6.0.
 
 ## 23. Changelog
 
-- 2026-12-03: the branch actions pane deletes a local branch. The row is absent for remote branches, the actions are unavailable for the current branch, for a branch another worktree holds, and while an operation runs. The host requires `confirm: true` and refuses an unmerged branch with `git/branch-unmerged`; a second confirmation sends `force: true` and deletes it. Four host cases and three client cases were added.
+- 2026-12-03: 0.27.0. The branch actions pane deletes a local branch. The row is absent for remote branches, the actions are unavailable for the current branch, for a branch another worktree holds, and while an operation runs. The host requires `confirm: true` and refuses an unmerged branch with `git/branch-unmerged`; a second confirmation sends `force: true` and deletes it. Four host cases and three client cases were added.
 
 - 2026-11-21: 0.26.0. The diff scroll area gains a change rail: one short tick per change block on the right edge, green for an addition, red for a deletion, and blue for a modification. The split view positions ticks by diff row; the unified view maps a modified row to its removed and added lines. The rail is 8 pixels wide over the native scrollbar, takes no pointer events, adds no preference, and changes no host payload. Typecheck, build, and 91 tests pass; a harness render of the real bundle checked both layouts, and a scrollbar drag still works through the rail.
 
