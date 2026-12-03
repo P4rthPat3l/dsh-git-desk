@@ -3,7 +3,7 @@ id: FEAT-001
 title: Git integration
 status: active
 implementation_status: shipped_unverified
-version: 0.27.0
+version: 0.28.0
 owners: [Parth Patel]
 created: 2026-11-09
 last_updated: 2026-12-03
@@ -703,6 +703,8 @@ These were open during design and are decided for 0.6.0.
 | Start-guide card | A `guide` entry on the `ctx.sidebarRightTabs` type, with the Git mark. |
 
 ## 23. Changelog
+
+- 2026-12-03: 0.28.0. Opening the tab no longer repeats discovery and status. The panel paints the last snapshot, repository list, and checkout on mount and refreshes in the background; the host reads the checkout, repository list, workspace root, status, numstat, and ref state in waves, and the 8-second poll runs only while the tab is visible. A live first open took 2.46 s on the old host with one request, and a reopen took 109 ms. Typecheck, build, and 99 tests pass.
 
 - 2026-12-03: 0.27.0. The branch actions pane deletes a local branch. The row is absent for remote branches, the actions are unavailable for the current branch, for a branch another worktree holds, and while an operation runs. The host requires `confirm: true` and refuses an unmerged branch with `git/branch-unmerged`; a second confirmation sends `force: true` and deletes it. Four host cases and three client cases were added.
 
