@@ -49,6 +49,8 @@ The diff toolbar carries two arrows and the count of changes in the file, `2/5`.
 
 In History, selecting a commit automatically selects the first changed file and loads its diff in the preview panel. Root and orphan commits diff cleanly against an empty parent tree. Commit hash parsing in `git log` output strips record newlines so selecting any commit in the list resolves reliably without invalid-commit errors.
 
+Ticking Amend asks the host for the last commit's full message and puts it in the field, ready to edit. Unticking puts back the draft the field held when it was ticked, as long as the field still holds the loaded message; a message edited under Amend stays.
+
 The sparkle button in the commit row opens two AI actions. **Write a commit message** fills the message field. **Create a branch and commit** fills it and opens the branch dialog with the generated name. The host sends the staged patch and the last five subjects to `ctx.llm` with the provider and model from `agentDefaultModel.currentSelection()`. The reply is cleaned to one `type(scope): summary` line. Nothing is sent unless the user clicks one of the rows.
 
 Each file row has one hover action, `+` to stage or `−` to unstage. Each section header carries one icon for the whole section: `+` on Unstaged and `−` on Staged, with the tooltip `Stage all` or `Unstage all`. Both send one request with every path in the section. Conflicted files are never included. A rename also sends its original path, so one action never leaves half of a rename staged. The action is disabled while another file operation runs.
@@ -89,6 +91,7 @@ Every write returns a fresh status snapshot. The client renders only from that s
 | `push`, `pull`, `fetch` | `workspaceId`, `repo` | Output, status; `pull` adds `autoStash` (`restored` or `conflict`) when it carried local changes |
 | `log` | `workspaceId`, `repo` | Up to 100 commits |
 | `commitDetail` | `workspaceId`, `repo`, `hash` | Commit and changed files |
+| `headMessage` | `workspaceId`, `repo` | The full message of the last commit |
 | `undoCommit` | `workspaceId`, `repo`, `hash` | Soft reset to the parent; the undone message and status |
 | `revertCommit` | `workspaceId`, `repo`, `hash` | Staged inverse change, message, and status; `conflicted` when the revert stops |
 | `cherryPickCommit` | `workspaceId`, `repo`, `hash` | New commit hash, output, status |
@@ -151,6 +154,13 @@ Commit hooks, against a temporary repository:
 The run reported three passing cases in `tests/commit.test.mjs`.
 
 Not verified live: the two Skip hooks checkboxes. The panel was not rendered in this session.
+
+Amend prefill, against a temporary repository and the client bundle:
+
+- The last commit message reads back with its body.
+- Ticking Amend fills the field from `headMessage`; an edit made under Amend survives unticking, and unticking without an edit restores the draft.
+
+The run reported one passing host case in `tests/commit.test.mjs` and one client case in `tests/client.test.mjs`. Seen in the running Web GUI: ticking Amend filled the box with the last commit's title and body, the loaded text was editable, and unticking put the typed draft back.
 
 Pull auto-stash, against local remote repositories:
 

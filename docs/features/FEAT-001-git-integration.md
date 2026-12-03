@@ -215,6 +215,7 @@ The implemented wire contract is JSON over the authenticated `/git-rpc` channel.
 | `push`, `pull`, `fetch` | workspace | Network, no force |
 | `log` | workspace | Up to 100 commits |
 | `commitDetail` | workspace, hash | Commit and files |
+| `headMessage` | workspace | The full message of the last commit |
 | `branches`, `checkout` | workspace, branch | Read and switch |
 | `deleteBranch` | workspace, branch, force, confirm | `git branch -d`, or `-D` with force |
 | `stashList`, `stashPush`, `stashApply`, `stashDrop` | workspace, ref, paths | File-level stash |
@@ -275,6 +276,7 @@ Every command runs with `LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS
 - BR-025. Pull is fast-forward only even when the repository sets `pull.rebase`. When Git refuses the update because local changes are in the way, the working tree is stashed, the pull is retried, and the stash is popped with the index intact, so staged files stay staged. When an untracked file would be overwritten, every untracked file joins the stash so the pull can proceed; the whole stash is restored or kept. If the pop cannot apply cleanly, the pull stays applied, the stash is kept, and the client reports it.
 - BR-026. Discard changes restores the named files to HEAD in the index and the working tree and removes them from Staged and Unstaged. The request names the exact selected entries; the host expands a rename by its recorded old path. An untracked file is deleted from disk, but an untracked nested repository is left in place and reported. Discarding a rename is refused when another unselected file occupies its old path. The host requires a confirmation, refuses a conflicted file, and refuses while a merge, rebase, revert, or cherry-pick is in progress. There is no local undo.
 - BR-027. The commit box and the branch dialog offer Skip hooks. When it is checked, the host commits with `git commit --no-verify`; otherwise Git hooks run. The option defaults off, is not persisted, and applies to a normal commit, an amend, and a branch and commit. The host only skips hooks when the request asks for it.
+- BR-032. Checking Amend loads the full message of the last commit into the message field, ready to edit. Unchecking restores the draft the field held when it was checked, but only while the field still holds the loaded message; a message edited under Amend stays. The host still requires a staged file for an amend.
 - BR-030. The AI message request carries the Session id as a routing field. It identifies the request to a provider that keeps a session affinity, such as OpenCode Go, and never adds conversation content: the prompt stays the staged patch and the recent subjects.
 - BR-029. A diff line is colored by the CodeMirror grammar for its file suffix, through the host's `--shiki-*` palette, so a file reads the same here and in the Files editor. The grammars live in a lazy chunk: the first paint is plain and the colors arrive when the chunk loads. An unknown or extensionless file, the conflict and binary views, and either side over 4,000 lines or 200,000 characters stay plain. Colors never change a row's text, and the word-diff background keeps the token colors of the changed range.
 - BR-031. Deleting a local branch requires `confirm: true`. The host refuses the current branch, a branch another worktree holds, and every delete while a merge, rebase, revert, or cherry-pick is in progress. A safe delete runs `git branch -d`; when Git reports the branch is not fully merged the host refuses with `git/branch-unmerged` and deletes only after a second request with `force: true`, which runs `git branch -D`. Remote branches are not offered.
@@ -387,6 +389,7 @@ Every command runs with `LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS
 | AC-140 | The branch actions pane offers Delete for a local branch and none for a remote branch, and disables it for a branch another worktree holds. Covered by [client.test.mjs](../../tests/client.test.mjs). |
 | AC-141 | Delete confirms by branch name; Cancel sends no request, and the confirm sends `deleteBranch` with `confirm: true` and `force: false` and shows the deleted toast. |
 | AC-142 | An unmerged refusal opens a second confirm; confirming sends `force: true` and shows the toast. |
+| AC-143 | Checking Amend fills the message field with the full message of the last commit, body included, and the field stays editable. Unchecking while the field still holds that message puts back the draft it replaced; an edited message stays. |
 
 ## 14. Security and privacy
 
@@ -446,6 +449,7 @@ Syntax colors arrive in a lazy chunk. `client.js` gained the loader, the extensi
 - Discard: a modified file, staged and unstaged changes together, a staged rename, an untracked file, a look-alike path with a literal wildcard, a missing confirmation, a repository without a commit, a staged new file, a merge in progress, a nested repository, and a rename whose old path is occupied.
 - Pull failure paths: a failed retry restores the temporary stash, a failed restore keeps it, a mixed tracked and untracked stash restores the tracked part, and a stash created during the pull is never popped.
 - Commit hooks: a failing pre-commit hook blocks a normal commit, Skip hooks commits through it, and branch and commit passes the flag through.
+- Amend prefill: the last commit message with a body, and the client toggle that fills the field, keeps an edit, and restores the draft.
 - Conflicts: a prepared merge conflict, resolve each side, commit.
 - UI: one integration test per acceptance criterion that renders the panel against a stubbed Remote.
 - Highlighting: the client bundle test loads `client.highlight.js` through a stubbed `require.async`, so the token path, the word-diff range, the unified view, the plain fallback, the size cap, the conflict and binary views, and the variable-based palette run against the real grammars.
@@ -703,6 +707,8 @@ These were open during design and are decided for 0.6.0.
 | Start-guide card | A `guide` entry on the `ctx.sidebarRightTabs` type, with the Git mark. |
 
 ## 23. Changelog
+
+- 2026-12-03: checking Amend loads the last commit's message, title and body, into the message field so an amend starts from the message being rewritten. The host reads it with a new `headMessage` endpoint, the field stays editable, and unchecking puts back the draft the field replaced. Covered by one host case and one client case; typecheck, build, and 101 tests pass. Checked in the running Web GUI: the box filled with the last commit message, stayed editable, and an untick restored the draft.
 
 - 2026-12-03: 0.28.0. Opening the tab no longer repeats discovery and status. The panel paints the last snapshot, repository list, and checkout on mount and refreshes in the background; the host reads the checkout, repository list, workspace root, status, numstat, and ref state in waves, and the 8-second poll runs only while the tab is visible. A live first open took 2.46 s on the old host with one request, and a reopen took 109 ms. Typecheck, build, and 99 tests pass.
 

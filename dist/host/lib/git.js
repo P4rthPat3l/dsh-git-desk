@@ -1577,6 +1577,18 @@ export async function log(runtime, root) {
     return { commits: parseLog(result.stdout) };
 }
 /**
+ * Read the message of the last commit.
+ * @param runtime the runtime helpers.
+ * @param root the repository root.
+ * @returns the message.
+ */
+export async function headMessage(runtime, root) {
+    const result = await runtime.run(root, ['log', '-1', '--pretty=%B']);
+    if (result.code !== 0)
+        throw failure(result, 'Git could not read the last commit message.');
+    return { message: result.stdout.replace(/\s+$/, '') };
+}
+/**
  * Read one commit with its message and files.
  * @param runtime the runtime helpers.
  * @param root the repository root.

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { commit, createBranchAndCommit } from '../dist/host/lib/git.js';
+import { createHandler } from '../dist/host/lib/rpc.js';
 import { gitOk, runGit, runtimeFor, skip, tempRoot } from './git-fixture.mjs';
 
 /**
@@ -60,4 +61,29 @@ test('AC-073: branch and commit passes skip hooks through', { skip }, async (t) 
   assert.match(result.hash, /^[0-9a-f]{40}$/);
   assert.equal((await gitOk(repos.repo, ['rev-parse', '--abbrev-ref', 'HEAD'], repos.home)).stdout.trim(), 'feature');
   assert.equal((await gitOk(repos.repo, ['log', '-1', '--format=%s'], repos.home)).stdout.trim(), 'branch commit');
+});
+
+test('AC-143: the headMessage endpoint returns the last commit message with its body', { skip }, async (t) => {
+  const { root, home } = await tempRoot(t);
+  const repo = path.join(root, 'repo');
+  await mkdir(repo);
+  await gitOk(root, ['init', '-q', repo], home);
+  await writeFile(path.join(repo, 'a.txt'), 'base\n');
+  await gitOk(repo, ['add', 'a.txt'], home);
+  await gitOk(repo, ['commit', '-q', '-m', 'feat(git): the subject', '-m', 'The body line.'], home);
+  const workspace = { id: 'ws-1', title: 'Test', path: repo };
+  const handler = createHandler(
+    {
+      workspaceRegistry: { get: (id) => (id === 'ws-1' ? workspace : undefined) },
+      get: () => undefined,
+    },
+    runtimeFor(home),
+  );
+
+  const result = await handler('headMessage', { workspaceId: 'ws-1', repo }, undefined, {
+    principal: { kind: 'owner' },
+  });
+
+  assert.equal(result.ok, true, JSON.stringify(result.error));
+  assert.equal(result.value.message, 'feat(git): the subject\n\nThe body line.');
 });

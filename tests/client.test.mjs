@@ -422,6 +422,7 @@ async function renderPanel(t, options = {}) {
       return snapshot(payload);
     }
     if (endpoint === 'aiMessage') return { message: '', provider: null, model: null };
+    if (endpoint === 'headMessage') return { message: options.headMessage ?? '' };
     if (endpoint === 'stashList') return { stashes: [] };
     if (endpoint === 'stashPush') {
       if (options.stashError) throw new Error('stash failed');
@@ -1204,6 +1205,43 @@ test('AC-121: the commit message request carries the Session id', async (t) => {
   );
   const send = panel.calls.find((entry) => entry.endpoint === 'aiMessage');
   assert.equal(send.payload.sessionId, 'session-1');
+});
+
+test('AC-143: Amend fills the last commit message and restores the draft when unticked', async (t) => {
+  const lastMessage = 'feat(git): previous subject\n\nPrevious body.';
+  const panel = await renderPanel(t, {
+    entries: [statusEntry('a.txt', { staged: true, unstaged: false, index: 'M', worktree: ' ' })],
+    headMessage: lastMessage,
+  });
+  const box = panel.container.querySelector('.gitp-commitbox');
+  assert.notEqual(box, null, 'the commit box renders');
+  const field = box.querySelector('textarea');
+  const check = box.querySelector('[data-testid="git-commit-amend-checkbox"]');
+  assert.notEqual(check, null, 'the amend checkbox renders');
+  const setValue = Object.getOwnPropertyDescriptor(panel.dom.window.HTMLTextAreaElement.prototype, 'value').set;
+
+  setValue.call(field, 'my draft');
+  field.dispatchEvent(new panel.dom.window.Event('input', { bubbles: true }));
+  await until(() => field.value === 'my draft', 'the draft is in the box');
+
+  check.click();
+  await until(() => panel.calls.some((entry) => entry.endpoint === 'headMessage'), 'the last message is requested');
+  await until(() => field.value === lastMessage, 'the last message fills the box');
+  assert.equal(check.checked, true, 'amend stays checked');
+
+  setValue.call(field, 'feat(git): edited subject');
+  field.dispatchEvent(new panel.dom.window.Event('input', { bubbles: true }));
+  await until(() => field.value === 'feat(git): edited subject', 'the filled message is editable');
+
+  check.click();
+  await until(() => check.checked === false, 'amend unchecks');
+  assert.equal(field.value, 'feat(git): edited subject', 'an edit made under Amend survives unticking');
+
+  check.click();
+  await until(() => field.value === lastMessage, 'the last message fills the box again');
+  check.click();
+  await until(() => check.checked === false, 'amend unchecks again');
+  await until(() => field.value === 'feat(git): edited subject', 'unticking without an edit restores the draft');
 });
 
 test('AC-120: a side over the size cap renders plain text', async (t) => {

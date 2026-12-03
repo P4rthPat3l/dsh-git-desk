@@ -70,6 +70,7 @@ interface GitMethods {
   pull: OperationResult;
   fetch: OperationResult;
   log: { commits: LogCommit[] };
+  headMessage: { message: string };
   commitDetail: CommitDetail;
   undoCommit: UndoResult;
   revertCommit: RevertResult;
@@ -3154,6 +3155,7 @@ function ChangesView({
                     type: 'checkbox',
                     checked: amend,
                     onChange: (event) => onAmend(event.target.checked),
+                    'data-testid': 'git-commit-amend-checkbox',
                   }),
                   t('commit.amend'),
                 )
@@ -6078,6 +6080,9 @@ function GitPanel({ call, t, useWorkspaces, useSessions, sessionId, useTabInfo, 
   const [mode, setMode] = useState('changes');
   const [message, setMessage] = useState('');
   const [amend, setAmend] = useState(false);
+  // The draft the box held before Amend loaded HEAD, and the text it loaded,
+  // so unticking puts the draft back while the field still holds that text.
+  const amendLoad = useRef<{ draft: string; loaded: string | null } | null>(null);
   const [noVerify, setNoVerify] = useState(false);
   const [selection, setSelection] = useState<FileSelection | null>(null);
   const [diff, setDiff] = useState<DiffPayload | null>(null);
@@ -6204,6 +6209,7 @@ function GitPanel({ call, t, useWorkspaces, useSessions, sessionId, useTabInfo, 
       if (update?.status) applyStatus(update.status);
       if (typeof update.message === 'string') {
         setMessage(update.message);
+        amendLoad.current = null;
         setAmend(false);
       }
       if (update?.goToChanges) {
@@ -6654,6 +6660,7 @@ function GitPanel({ call, t, useWorkspaces, useSessions, sessionId, useTabInfo, 
       });
       applyStatus(result.status);
       setMessage('');
+      amendLoad.current = null;
       setAmend(false);
       setToast(t('commit.done', { hash: shortHash(result.hash) }));
       bumpDiff();
@@ -6661,6 +6668,30 @@ function GitPanel({ call, t, useWorkspaces, useSessions, sessionId, useTabInfo, 
       setError(failureOf(event));
     } finally {
       setBusy(null);
+    }
+  }
+
+  async function toggleAmend(next: boolean): Promise<void> {
+    if (!next) {
+      const load = amendLoad.current;
+      amendLoad.current = null;
+      setAmend(false);
+      if (load === null || load.loaded === null) return;
+      const { draft, loaded } = load;
+      setMessage((current) => (current === loaded ? draft : current));
+      return;
+    }
+    const pending: { draft: string; loaded: string | null } = { draft: message, loaded: null };
+    amendLoad.current = pending;
+    setAmend(true);
+    setError(null);
+    try {
+      const result = await call('headMessage', { workspaceId: workspaceId, repo: repoRoot });
+      if (amendLoad.current !== pending) return;
+      pending.loaded = result.message;
+      setMessage(result.message);
+    } catch (event) {
+      if (amendLoad.current === pending) setError(failureOf(event));
     }
   }
 
@@ -7380,7 +7411,7 @@ function GitPanel({ call, t, useWorkspaces, useSessions, sessionId, useTabInfo, 
                     onAiBranch: aiBranchAndCommit,
                     selectionKey,
                     amend,
-                    onAmend: setAmend,
+                    onAmend: toggleAmend,
                     noVerify,
                     onNoVerify: setNoVerify,
                     canAmend: snapshot.branch?.initial !== true,

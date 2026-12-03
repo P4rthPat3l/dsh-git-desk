@@ -1,6 +1,6 @@
 import { preferences, writeCommitMessage } from './ai.js';
 import { GitError } from './exec.js';
-import { applyBlocks, branches, checkout, cherryPickCommit, commit, commitDetail, createBranch, createBranchAndCommit, deleteBranch, discardPaths, discoverRepositories, diff, fetch, findRepository, initRepository, log, merge, operationAbort, operationContinue, pull, push, rebase, rebasePreview, rebaseSkip, recentSubjects, resetToCommit, resolveConflict, resolveRepository, revertCommit, sessionCheckout, stagePaths, stagedPatch, stashApply, stashDrop, stashList, stashPush, status, undoCommit, unstagePaths, } from './git.js';
+import { applyBlocks, branches, checkout, cherryPickCommit, commit, commitDetail, createBranch, createBranchAndCommit, deleteBranch, discardPaths, discoverRepositories, diff, fetch, findRepository, headMessage, initRepository, log, merge, operationAbort, operationContinue, pull, push, rebase, rebasePreview, rebaseSkip, recentSubjects, resetToCommit, resolveConflict, resolveRepository, revertCommit, sessionCheckout, stagePaths, stagedPatch, stashApply, stashDrop, stashList, stashPush, status, undoCommit, unstagePaths, } from './git.js';
 /**
  * Read one field from a client payload.
  * @param payload the payload.
@@ -247,6 +247,8 @@ async function dispatch(ctx, runtime, endpoint, payload) {
             return fetch(runtime, root);
         case 'log':
             return log(runtime, root);
+        case 'headMessage':
+            return headMessage(runtime, root);
         case 'commitDetail':
             return commitDetail(runtime, root, { hash: stringField(payload, 'hash') });
         case 'undoCommit':

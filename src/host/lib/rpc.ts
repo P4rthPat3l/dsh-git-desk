@@ -17,6 +17,7 @@ import {
   diff,
   fetch,
   findRepository,
+  headMessage,
   initRepository,
   log,
   merge,
@@ -319,6 +320,8 @@ async function dispatch(
       return fetch(runtime, root);
     case 'log':
       return log(runtime, root);
+    case 'headMessage':
+      return headMessage(runtime, root);
     case 'commitDetail':
       return commitDetail(runtime, root, { hash: stringField(payload, 'hash') });
     case 'undoCommit':
