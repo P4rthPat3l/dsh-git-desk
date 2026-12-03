@@ -409,14 +409,29 @@ async function patchFor(
  * @returns the snapshot.
  */
 async function readStatus(runtime: GitRuntime, root: string): Promise<StatusSnapshot> {
-  const porcelain = await runtime.run(root, ['status', '--porcelain=v2', '--branch', '-z', '-uall']);
-  if (porcelain.code !== 0) throw failure(porcelain, 'Git status failed.');
-  const parsed = parseStatus(porcelain.stdout);
-
-  const [unstagedResult, stagedResult] = await Promise.all([
+  // Every read below is independent, so one wave costs its slowest Git command
+  // instead of the sum of all of them.
+  const [porcelain, unstagedResult, stagedResult, operationResult] = await Promise.all([
+    runtime.run(root, ['status', '--porcelain=v2', '--branch', '-z', '-uall']),
     runtime.run(root, ['diff', '--numstat', '-z', '--no-renames']),
     runtime.run(root, ['diff', '--cached', '--numstat', '-z', '--no-renames']),
+    runtime.run(root, [
+      'rev-parse',
+      '--path-format=absolute',
+      '--git-path',
+      'MERGE_HEAD',
+      '--git-path',
+      'REVERT_HEAD',
+      '--git-path',
+      'CHERRY_PICK_HEAD',
+      '--git-path',
+      'rebase-merge',
+      '--git-path',
+      'rebase-apply',
+    ]),
   ]);
+  if (porcelain.code !== 0) throw failure(porcelain, 'Git status failed.');
+  const parsed = parseStatus(porcelain.stdout);
   const unstaged = parseNumstat(unstagedResult.code === 0 ? unstagedResult.stdout : '');
   const staged = parseNumstat(stagedResult.code === 0 ? stagedResult.stdout : '');
 
@@ -449,31 +464,19 @@ async function readStatus(runtime: GitRuntime, root: string): Promise<StatusSnap
     });
   }
 
-  const [mergeHead, revertHead, cherryHead, rebaseDirs] = await Promise.all([
-    runtime.run(root, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']),
-    runtime.run(root, ['rev-parse', '-q', '--verify', 'REVERT_HEAD']),
-    runtime.run(root, ['rev-parse', '-q', '--verify', 'CHERRY_PICK_HEAD']),
-    // Git keeps REBASE_HEAD after a successful rebase, so it cannot tell a
-    // running rebase from a finished one. The state directories can. They live
-    // in the per-worktree Git directory.
-    runtime.run(root, [
-      'rev-parse',
-      '--path-format=absolute',
-      '--git-path',
-      'rebase-merge',
-      '--git-path',
-      'rebase-apply',
-    ]),
-  ]);
-  const rebaseDirPaths =
-    rebaseDirs.code === 0
-      ? rebaseDirs.stdout
-          .split('\n')
-          .map((line) => line.trim())
-          .filter((line) => line !== '')
-      : [];
-  const rebaseStats = await Promise.all(rebaseDirPaths.map((target) => runtime.lstatPath(target)));
-  const rebaseStarted = rebaseStats.some((stat) => stat !== null && stat.isDirectory());
+  // The one rev-parse above names the refs and the rebase state directories;
+  // their existence is a stat, not another process. Git keeps REBASE_HEAD
+  // after a successful rebase, so the state directories decide whether one is
+  // running. They live in the per-worktree Git directory.
+  const [mergeHead = null, revertHead = null, cherryHead = null, rebaseMerge = null, rebaseApply = null] =
+    await Promise.all(
+      (operationResult.code === 0 ? operationResult.stdout : '')
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line !== '')
+        .map((target) => runtime.lstatPath(target)),
+    );
+  const rebaseStarted = rebaseMerge?.isDirectory() === true || rebaseApply?.isDirectory() === true;
   let operationCommit: string | null = null;
   if (rebaseStarted) {
     // REBASE_HEAD survives a finished rebase, so read it only while the state
@@ -487,10 +490,10 @@ async function readStatus(runtime: GitRuntime, root: string): Promise<StatusSnap
     root,
     branch: parsed.branch,
     entries,
-    merging: mergeHead.code === 0,
+    merging: mergeHead !== null,
     rebasing: rebaseStarted,
-    reverting: revertHead.code === 0,
-    cherryPicking: cherryHead.code === 0,
+    reverting: revertHead !== null,
+    cherryPicking: cherryHead !== null,
     conflicts: entries.filter((entry) => entry.conflicted).map((entry) => entry.path),
     operationCommit,
   };
@@ -683,6 +686,31 @@ async function isRepoRoot(runtime: GitRuntime, directory: string): Promise<boole
   return (await runtime.lstatPath(path.join(directory, '.git'))) !== null;
 }
 
+const REPO_SCAN_CONCURRENCY = 4;
+
+/**
+ * Run one reader per item with a bounded number in flight.
+ * @param items the items.
+ * @param limit how many may run at once.
+ * @param run the reader.
+ * @returns the results in item order.
+ */
+async function mapLimit<T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  async function worker(): Promise<void> {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      const item = items[index];
+      if (item === undefined) continue;
+      results[index] = await run(item);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
 /**
  * List the checkouts inside one workspace, each repository followed by its
  * linked worktrees.
@@ -716,12 +744,15 @@ export async function discoverRepositories(runtime: GitRuntime, workspacePath: s
     const right = path.relative(workspace, b) || '.';
     return left === '.' ? -1 : right === '.' ? 1 : left.localeCompare(right);
   });
+  // Every candidate answers rev-parse independently, so the directory read
+  // runs in a bounded wave instead of one process at a time.
+  const dirsList = await mapLimit(candidates, REPO_SCAN_CONCURRENCY, (candidate) => gitDirs(runtime, candidate));
   // The scan finds a worktree that sits in a non-dot folder as its own
   // repository, and that worktree lists the whole family. Group by common Git
   // directory so each family is listed once.
   const families = new Map<string, { primary: RepoInfo; worktrees: RepoInfo[] }>();
-  for (const candidate of candidates) {
-    const dirs = await gitDirs(runtime, candidate);
+  for (const [index, candidate] of candidates.entries()) {
+    const dirs = dirsList[index] ?? null;
     const family = dirs === null ? await realOrSelf(runtime, candidate) : await realOrSelf(runtime, dirs.commonDir);
     if (families.has(family)) continue;
     const records: { record: WorktreeRecord; real: string }[] = [];

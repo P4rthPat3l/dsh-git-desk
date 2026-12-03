@@ -124,7 +124,7 @@ sequenceDiagram
 ## 9. Data flow
 
 - The working directory comes from the host `workingDirectory` service for the session, never from the client.
-- Status and diff results are cached per session and invalidated by the host on every write and on a debounced filesystem watch.
+- The client keeps the last status, repository list, and checkout for the current workspace and Session directory, so a reopen paints before the host answers. Every write returns a fresh snapshot, and the visible tab refreshes on an 8-second poll and on window focus. The host keeps no cache and has no filesystem watch.
 - The client keeps only view state: selection and section, group collapse, diff layout, scroll position, draft message, and the branch draft. Block state comes from the host snapshot.
 - The host returns the three file versions (`HEAD`, `Staged`, `Local`). The client aligns them for display and derives block ranges. The rendered diff is never a window around a change.
 - Commit drafts are client state until commit. A draft must survive panel navigation in memory, not in the session log.
@@ -431,7 +431,9 @@ Every command runs with `LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS
 
 ## 17. Performance
 
-Status refresh is debounced by 150ms and invalidated by the host's file watch. Diff parsing happens on the host. The client virtualizes above 2,000 rows. Log pages 100 commits at a time. Images and large binary content are never loaded for a diff.
+The panel keeps the last snapshot, repository list, and checkout in memory, keyed by workspace and Session working directory, and paints them on the next mount while the refresh runs, so reopening it does not wait for Git. A status answer only enters that cache for the view it was read for, so a cd cannot reuse the previous checkout's answer. The 8-second poll and the window-focus refresh run only while the tab is visible.
+
+The host reads one status in waves rather than one command at a time: the Session checkout, the repository list, and the workspace root start together, and the status, both numstat lists, and the ref state start together. Repository discovery reads each candidate's Git directory in a bounded wave of four. Diff parsing happens on the host. The client virtualizes above 2,000 rows. Log pages 100 commits at a time. Images and large binary content are never loaded for a diff.
 
 Syntax colors arrive in a lazy chunk. `client.js` gained the loader, the extension table, and the token renderer, and none of the grammar code: the CodeMirror grammars are in `client.highlight.js`, fetched the first time a diff needs them and kept for the page. Parsing is one Lezer pass per side, cached per diff object, and a side over 4,000 lines or 200,000 characters is never parsed. The split matches the one `dsh-files-desk` uses for its editor.
 

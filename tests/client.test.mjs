@@ -349,6 +349,9 @@ async function renderPanel(t, options = {}) {
   };
   const call = async (endpoint, payload) => {
     calls.push({ endpoint, payload });
+    if (endpoint === 'status' && options.statusDelayMs !== undefined) {
+      await new Promise((resolve) => setTimeout(resolve, options.statusDelayMs));
+    }
     if (endpoint === 'status') return snapshot(payload);
     if (endpoint === 'diff') return options.diff === undefined ? emptyDiff(payload) : options.diff(payload);
     if (endpoint === 'branches') return { branches };
@@ -471,17 +474,21 @@ async function renderPanel(t, options = {}) {
     });
   }
   const render = () => root.render(React.createElement(body.component, props));
+  const unmount = () => root.render(null);
   render();
   await new Promise((resolve) => setTimeout(resolve, 40));
-  return { dom, root, container, calls, store, state, render, locales };
+  return { dom, root, container, calls, store, state, render, unmount, locales };
 }
 
 test('AC-080: the panel sends the Session working directory and opens its worktree', async (t) => {
   const panel = await renderPanel(t, {
     session: { cwd: MAIN_DIR, projectionValues: { workingDirectory: WORKTREE_DIR } },
   });
+  await until(
+    () => panel.calls.some((entry) => entry.endpoint === 'status'),
+    'the panel asks for the status',
+  );
   const statusCalls = panel.calls.filter((entry) => entry.endpoint === 'status');
-  assert.ok(statusCalls.length > 0, 'the panel asks for the status');
   assert.equal(statusCalls[0].payload.sessionDir, WORKTREE_DIR);
 
   const label = panel.container.querySelector('.gitp-worktree');
@@ -507,8 +514,10 @@ test('AC-081: the open panel follows the Session into a worktree', async (t) => 
     'the panel switched to the worktree',
   );
   assert.notEqual(panel.container.querySelector('.gitp-worktree'), null, 'the panel switched to the worktree');
-  const repoSends = panel.calls.filter((entry) => entry.endpoint === 'status' && entry.payload.repo === WORKTREE_DIR);
-  assert.ok(repoSends.length > 0, 'the panel reads the worktree status');
+  const worktreeReads = panel.calls.filter(
+    (entry) => entry.endpoint === 'status' && entry.payload.sessionDir === WORKTREE_DIR,
+  );
+  assert.ok(worktreeReads.length > 0, 'the panel reads the worktree status');
 });
 
 
@@ -524,8 +533,29 @@ test('AC-079: a stored pick wins, and the Session checkout is the fallback', asy
   const fallback = await renderPanel(t, {
     session: { cwd: NESTED_DIR, projectionValues: { workingDirectory: NESTED_DIR } },
   });
-  const fallbackSends = fallback.calls.filter((entry) => entry.endpoint === 'status' && entry.payload.repo !== undefined);
-  assert.equal(fallbackSends[0].payload.repo, NESTED_DIR, 'with no stored pick the Session checkout wins over the first');
+  const fallbackPick = fallback.container.querySelector('.gitp-repo-pick .gitp-branch-name');
+  assert.equal(fallbackPick?.textContent, 'b', 'with no stored pick the Session checkout wins over the first');
+});
+
+test('a reopen paints the cached list and refreshes without rediscovering', async (t) => {
+  const panel = await renderPanel(t, { entries: [statusEntry('cached.txt')], statusDelayMs: 120 });
+  await until(() => panel.container.querySelector('.gitp-filerow') !== null, 'the first open lists the file');
+  const discovery = panel.calls.filter((entry) => entry.endpoint === 'status' && entry.payload.repo === undefined);
+  assert.equal(discovery.length, 1, 'the first open discovers the repository once');
+
+  panel.unmount();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  panel.calls.length = 0;
+  panel.render();
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.notEqual(
+    panel.container.querySelector('.gitp-filerow'),
+    null,
+    'the cached file list is on screen before the refresh answers',
+  );
+  const statusCalls = panel.calls.filter((entry) => entry.endpoint === 'status');
+  assert.equal(statusCalls.length, 1, 'the reopen refreshes once and never rediscovers');
+  assert.equal(statusCalls[0]?.payload.repo, MAIN_DIR, 'the refresh reads the known repository');
 });
 
 test('AC-081: a manual pick survives a move inside the same checkout', async (t) => {
@@ -893,6 +923,7 @@ test('AC-098 and AC-100: the split diff divider moves from the keyboard and stor
   assert.equal(handle.getAttribute('aria-valuenow'), '50');
   assert.equal(handle.tabIndex, 0, 'the divider is focusable');
   const panes = [...panel.container.querySelectorAll('.gitp-panes .gitp-pane')];
+  await until(() => panes.every((pane) => pane.style.flexGrow !== ''), 'the panes take their share');
   assert.deepEqual(
     panes.map((pane) => pane.style.flexGrow),
     ['0.5', '0.5'],

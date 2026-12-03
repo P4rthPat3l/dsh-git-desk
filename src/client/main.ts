@@ -5971,6 +5971,42 @@ function checkoutKeyOf(snapshot: StatusSnapshot): string {
   return `${snapshot.worktree === true ? 'worktree' : 'checkout'}:${root}`;
 }
 
+/** The state a mounted panel last showed, so reopening it paints before Git answers. */
+interface PanelCacheEntry {
+  workspaceId: string;
+  sessionDir: string;
+  repoRoot: string;
+  repos: RepoInfo[];
+  snapshot: StatusSnapshot;
+}
+
+let lastPanel: PanelCacheEntry | null = null;
+
+/**
+ * Read the cached panel state for one Session view.
+ * @param workspaceId the workspace the panel shows.
+ * @param sessionDir the Session working directory, empty when it has none.
+ * @returns the state, or null when the panel would show a different checkout.
+ */
+function cachedPanel(workspaceId: string, sessionDir: string): PanelCacheEntry | null {
+  if (lastPanel === null || lastPanel.workspaceId !== workspaceId || lastPanel.sessionDir !== sessionDir) {
+    return null;
+  }
+  return lastPanel;
+}
+
+/**
+ * Name the view one status answer belongs to, so a stale one is never cached
+ * under the next working directory.
+ * @param workspaceId the workspace.
+ * @param sessionDir the Session working directory.
+ * @param repoRoot the checkout.
+ * @returns the view key.
+ */
+function panelViewKey(workspaceId: string, sessionDir: string, repoRoot: string): string {
+  return workspaceId + '\0' + sessionDir + '\0' + repoRoot;
+}
+
 interface GitPanelProps {
   call: Call;
   t: Translator;
@@ -6030,9 +6066,11 @@ function GitPanel({ call, t, useWorkspaces, useSessions, sessionId, useTabInfo, 
     ) ??
     null;
   const workspaceId = workspace === null ? '' : workspace.workspaceId;
+  const panelDir = sessionDir ?? '';
+  const cached = workspaceId === '' ? null : cachedPanel(workspaceId, panelDir);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [compact, setCompact] = useState(false);
-  const [snapshot, setSnapshot] = useState<StatusSnapshot | null>(null);
+  const [snapshot, setSnapshot] = useState<StatusSnapshot | null>(cached === null ? null : cached.snapshot);
   const [statusLoading, setStatusLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -6068,8 +6106,8 @@ function GitPanel({ call, t, useWorkspaces, useSessions, sessionId, useTabInfo, 
   const [activeOperation, setActiveOperation] = useState<ActiveOperation | null>(null);
   const [noFastForward, setNoFastForward] = useState(false);
   const [refreshToken, setRefreshToken] = useState(0);
-  const [repos, setRepos] = useState<RepoInfo[]>([]);
-  const [repoRoot, setRepoRoot] = useState<string | null>(null);
+  const [repos, setRepos] = useState<RepoInfo[]>(cached === null ? [] : cached.repos);
+  const [repoRoot, setRepoRoot] = useState<string | null>(cached === null ? null : cached.repoRoot);
   const openInEditor = (current: DiffPayload): void => {
     if (repoRoot === null || sidebarRight === undefined) return;
     const line = openDiffLine(current);
@@ -6085,6 +6123,8 @@ function GitPanel({ call, t, useWorkspaces, useSessions, sessionId, useTabInfo, 
   const [newBranchOpen, setNewBranchOpen] = useState(false);
   const epoch = useRef(0);
   const failedRepo = useRef<string | null>(null);
+  const skipLoad = useRef<string | null>(null);
+  const loadedKey = useRef<string | null>(null);
 
   useEffect(() => {
     const node = rootRef.current;
@@ -6107,12 +6147,13 @@ function GitPanel({ call, t, useWorkspaces, useSessions, sessionId, useTabInfo, 
 
   const applyStatus = useCallback((next: StatusSnapshot | null) => {
     if (!next || !Array.isArray(next.entries)) return;
+    loadedKey.current = panelViewKey(workspaceId, panelDir, next.root ?? '');
     epoch.current += 1;
     setSnapshot(next);
     // The banner names the operation only while the client still remembers it.
     // A reload or a terminal start leaves the banners generic.
     if (!next.merging && !next.rebasing) setActiveOperation(null);
-  }, []);
+  }, [workspaceId, panelDir]);
 
   const loadStatus = useCallback(
     async (signal: AbortSignal | undefined, quiet: boolean) => {
@@ -6127,6 +6168,7 @@ function GitPanel({ call, t, useWorkspaces, useSessions, sessionId, useTabInfo, 
         );
         if (current === epoch.current) {
           failedRepo.current = null;
+          loadedKey.current = panelViewKey(workspaceId, panelDir, repoRoot);
           setSnapshot(next);
           if (!next.merging && !next.rebasing) setActiveOperation(null);
           if (Array.isArray(next.repos) && next.repos.length > 0) setRepos(next.repos);
@@ -6154,7 +6196,7 @@ function GitPanel({ call, t, useWorkspaces, useSessions, sessionId, useTabInfo, 
         if (current === epoch.current) setStatusLoading(false);
       }
     },
-    [workspace?.workspaceId, repoRoot, call, sessionDir],
+    [workspace?.workspaceId, workspaceId, panelDir, repoRoot, call, sessionDir],
   );
 
   const onLogApplied = useCallback(
@@ -6180,17 +6222,32 @@ function GitPanel({ call, t, useWorkspaces, useSessions, sessionId, useTabInfo, 
   const appliedCheckout = useRef<string | null>(null);
   const repoRootNow = useRef<string | null>(null);
   repoRootNow.current = repoRoot;
+  // Reopening the panel paints this before Git answers again.
+  useEffect(() => {
+    if (workspaceId === '' || repoRoot === null || snapshot === null || snapshot.repo !== true) return;
+    if (loadedKey.current !== panelViewKey(workspaceId, panelDir, repoRoot)) return;
+    lastPanel = { workspaceId, sessionDir: panelDir, repoRoot, repos, snapshot };
+  }, [workspaceId, panelDir, repoRoot, repos, snapshot]);
   useEffect(() => {
     if (!workspace?.workspaceId) return;
     const wsId = workspaceId;
-    const wsChanged = prevWsId.current !== wsId;
+    const wsChanged = prevWsId.current !== null && prevWsId.current !== wsId;
     if (wsChanged) {
-      prevWsId.current = wsId;
       setRepos([]);
       setRepoRoot(null);
       setSnapshot(null);
       setActiveOperation(null);
       setOperationDialog(null);
+    }
+    prevWsId.current = wsId;
+    // The panel already shows this checkout, so a reopen does not rediscover
+    // it; the status refresh below replaces the cached state when Git answers.
+    const known = cachedPanel(wsId, panelDir);
+    if (!wsChanged && known !== null && repoRootNow.current === known.repoRoot) {
+      setRepos(known.repos);
+      setSnapshot(known.snapshot);
+      appliedCheckout.current ??= checkoutKeyOf(known.snapshot);
+      return;
     }
     const controller = new AbortController();
     (async () => {
@@ -6213,7 +6270,15 @@ function GitPanel({ call, t, useWorkspaces, useSessions, sessionId, useTabInfo, 
           if (next.worktree !== true || pick.root !== next.sessionRoot) {
             writeStore(STORE_REPO + wsId, pick.root);
           }
+          if (next.selected === pick.root) {
+            // This response already carries that checkout's files, so moving to
+            // the repository does not need a second status round trip.
+            loadedKey.current = panelViewKey(wsId, panelDir, pick.root);
+            setSnapshot(next);
+            skipLoad.current = pick.root;
+          }
         } else {
+          loadedKey.current = panelViewKey(wsId, panelDir, next.root ?? '');
           setSnapshot(next);
         }
       } catch (event) {
@@ -6226,6 +6291,10 @@ function GitPanel({ call, t, useWorkspaces, useSessions, sessionId, useTabInfo, 
 
   useEffect(() => {
     if (repoRoot === null) return;
+    if (skipLoad.current === repoRoot) {
+      skipLoad.current = null;
+      return;
+    }
     const controller = new AbortController();
     loadStatus(controller.signal, false);
     return () => controller.abort();
@@ -6234,16 +6303,18 @@ function GitPanel({ call, t, useWorkspaces, useSessions, sessionId, useTabInfo, 
   useEffect(() => {
     if (!workspace || repoRoot === null) return;
     const id = setInterval(() => {
-      if (document.visibilityState === 'visible') loadStatus(undefined, true);
+      if (document.visibilityState === 'visible' && tab.visible === true) loadStatus(undefined, true);
     }, 8000);
     return () => clearInterval(id);
-  }, [workspace?.workspaceId, repoRoot, loadStatus]);
+  }, [workspace?.workspaceId, repoRoot, loadStatus, tab.visible]);
 
   useEffect(() => {
-    const onFocus = () => loadStatus(undefined, true);
+    const onFocus = () => {
+      if (tab.visible === true) loadStatus(undefined, true);
+    };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
-  }, [loadStatus]);
+  }, [loadStatus, tab.visible]);
 
   useEffect(() => {
     if (toast === null) return;

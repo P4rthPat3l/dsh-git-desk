@@ -120,21 +120,40 @@ function checkoutOf(runtime, workspace, payload) {
  * @returns the snapshot.
  */
 async function statusFor(runtime, workspace, payload) {
-    const session = await checkoutOf(runtime, workspace, payload);
-    const sessionRoot = session.root;
-    const worktree = session.worktree;
+    // The checkout, the repository list, and the workspace root are independent
+    // reads, so they share one wave instead of stacking their Git commands.
+    const session = checkoutOf(runtime, workspace, payload);
     const requested = valueOf(payload, 'repo');
     if (typeof requested === 'string' && requested !== '') {
-        const root = await resolveRepository(runtime, workspace.path, requested);
+        const [checkout, root] = await Promise.all([
+            session,
+            resolveRepository(runtime, workspace.path, requested),
+        ]);
         const snapshot = await status(runtime, root);
-        return { ...snapshot, sessionRoot, worktree, selected: root, workspace: workspaceInfo(workspace) };
+        return {
+            ...snapshot,
+            sessionRoot: checkout.root,
+            worktree: checkout.worktree,
+            selected: root,
+            workspace: workspaceInfo(workspace),
+        };
     }
-    const repos = await discoverRepositories(runtime, workspace.path);
-    const workspaceRepo = await findRepository(runtime, workspace.path);
-    const target = worktree && sessionRoot !== null ? sessionRoot : workspaceRepo;
+    const [checkout, repos, workspaceRepo] = await Promise.all([
+        session,
+        discoverRepositories(runtime, workspace.path),
+        findRepository(runtime, workspace.path),
+    ]);
+    const target = checkout.worktree && checkout.root !== null ? checkout.root : workspaceRepo;
     if (target !== null) {
         const snapshot = await status(runtime, target);
-        return { ...snapshot, repos, sessionRoot, worktree, selected: target, workspace: workspaceInfo(workspace) };
+        return {
+            ...snapshot,
+            repos,
+            sessionRoot: checkout.root,
+            worktree: checkout.worktree,
+            selected: target,
+            workspace: workspaceInfo(workspace),
+        };
     }
     return {
         repo: false,
@@ -155,8 +174,8 @@ async function statusFor(runtime, workspace, payload) {
         cherryPicking: false,
         conflicts: [],
         repos,
-        sessionRoot,
-        worktree,
+        sessionRoot: checkout.root,
+        worktree: checkout.worktree,
         selected: null,
         workspace: workspaceInfo(workspace),
     };
