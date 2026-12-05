@@ -3,7 +3,7 @@ id: FEAT-001
 title: Git integration
 status: active
 implementation_status: shipped_unverified
-version: 0.30.0
+version: 0.31.0
 owners: [Parth Patel]
 created: 2026-11-09
 last_updated: 2026-12-05
@@ -22,7 +22,7 @@ One sentence: a Git workspace inside DeepSeek Harness for reviewing, staging, co
 | Actors | Developer using the harness |
 | Entry point | The **Git** tab beside Chat and Trajectory, the Git button in the session header, or the **Git changes** card in the right sidebar Start guide |
 | Primary outcome | Review the agent's diff, then commit or stash exactly what was chosen |
-| State | Host and client implemented. Installed in the `web` profile. The client is a right-sidebar tab type and a Conversation view, and loads on the next window reload. History offers undo, revert, cherry-pick, and reset from a commit menu. Hunk stash, a three-pane merge, and history rewriting beyond those four actions are deferred. |
+| State | Host and client implemented. Installed in the `web` profile. The client is a right-sidebar tab type and a Conversation view, and loads on the next window reload. Installing the bundle also disables the Harness's own Git rows, so this panel is the only source-control surface. History offers undo, revert, cherry-pick, and reset from a commit menu. Hunk stash, a three-pane merge, and history rewriting beyond those four actions are deferred. |
 | Mockup | [`../../mockup/index.html`](../../mockup/index.html) |
 | Implementation | [`../implementation.md`](../implementation.md) |
 | Brief | [`../design-brief.md`](../design-brief.md) |
@@ -40,6 +40,8 @@ In scope for 0.6.0: status, file and block staging, commit, amend, file-level st
 0.18.0 adds four commit actions to History: undo the last commit, revert a commit, cherry-pick a commit, and reset the branch to a commit. Undo and revert return to Changes with the message filled, because that is where the panel already commits.
 
 A later change adds deleting a local branch from the branch actions pane. Deleting a remote branch stays out of scope: it is a network write to shared history and the pane has no remote choice there.
+
+0.31.0 makes this panel the only source-control surface. The bundle's own `cordis.patch.yml` disables the Harness rows that ship their own Git UI and Git actions: `worktree` and `tool-worktree` (the worktree service and the `create_worktree` tool), and the experimental forge bundle's `forge`, `forge-github`, `forge-session`, and `forge-panel` (change requests, reviews, the local changes view, and the New worktree option). `workspace-changes` stays enabled because `ui-deliverables` requires its `workspaceChanges` service; disabling it leaves that row pending and stops the file-deliverable cards, which are not a Git feature. Nothing is edited in the profile by hand; a user who wants one of the disabled rows back removes this bundle or re-enables the row in the profile patch.
 
 Out of scope for 0.6.0: hunk-level stash, a three-pane merge editor, model-written commit messages and branch names, submodules, worktrees UI, interactive rebase, per-line staging, blame, signed-commit setup, pull requests, multiple repositories in one panel, LFS, binary diff rendering, file-history view.
 
@@ -232,7 +234,7 @@ Every command runs with `LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS
 | Path | Status | Responsibility |
 | --- | --- | --- |
 | `dsh-git/package.json` | Implemented | Bundle manifest, `dsh.client`, exports |
-| `dsh-git/cordis.patch.yml` | Implemented | One host row, `dsh-git-desk` |
+| `dsh-git/cordis.patch.yml` | Implemented | One host row, `dsh-git-desk`, and `disabled: true` patches for the Harness's built-in Git rows |
 | `dsh-git/src/host/index.ts` | Implemented | Host entry and `/git-rpc` registration |
 | `dsh-git/src/host/lib/exec.ts` | Implemented | Spawn, env, timeout, cancellation, filesystem reads for discovery |
 | `dsh-git/src/host/lib/parse.ts` | Implemented | Porcelain v2, numstat, hunks, full-file rows, log, stash |
@@ -280,6 +282,7 @@ Every command runs with `LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS
 - BR-030. The AI message request carries the Session id as a routing field. It identifies the request to a provider that keeps a session affinity, such as OpenCode Go, and never adds conversation content: the prompt stays the staged patch and the recent subjects.
 - BR-029. A diff line is colored by the CodeMirror grammar for its file suffix, through the host's `--shiki-*` palette, so a file reads the same here and in the Files editor. The grammars live in a lazy chunk: the first paint is plain and the colors arrive when the chunk loads. An unknown or extensionless file, the conflict and binary views, and either side over 4,000 lines or 200,000 characters stay plain. Colors never change a row's text, and the word-diff background keeps the token colors of the changed range.
 - BR-031. Deleting a local branch requires `confirm: true`. The host refuses the current branch, a branch another worktree holds, and every delete while a merge, rebase, revert, or cherry-pick is in progress. A safe delete runs `git branch -d`; when Git reports the branch is not fully merged the host refuses with `git/branch-unmerged` and deletes only after a second request with `force: true`, which runs `git branch -D`. Remote branches are not offered.
+- BR-034. Installing the bundle disables the Harness's built-in Git rows through the bundle's own `cordis.patch.yml`: `worktree`, `tool-worktree`, `forge`, `forge-github`, `forge-session`, and `forge-panel`. The disable applies when the profile composes this bundle after those bundles, which an install does by appending; a bundle added to the profile later keeps its row and the loader logs a warning for the patch target it cannot find. The effect is that no other Git panel, change request view, or worktree action is mounted. `workspace-changes` is deliberately left enabled: `ui-deliverables` injects its service, so disabling it leaves the deliverables card pending and inactive.
 - BR-033. The panel opens in two places: the right sidebar tab and a Conversation view tab beside Chat and Trajectory. Both mount the same body; the view fills the session column and, because a Git workbench is not a place to type, hides the composer that the shell floats over every view while it is mounted. The draft and the other views are untouched, and the sidebar surface keeps reporting its visibility to the session header button. A keyboard command acts on a surface that is on screen, and its entry disappears when that surface unmounts.
 - BR-028. The Changes list can select several files. A plain click selects one and collapses the batch; Cmd-click, Ctrl-click, or Ctrl/Cmd+Space toggles one; Shift-click or Shift+Space selects the inclusive range inside one section, following the active filter. Changing the filter clears the batch. A batch bar appears at two or more selected files and offers Stage, Unstage, Discard, and Clear. Stage sends every selected unstaged path, Unstage every selected staged path, and Discard the unique selected paths with `confirm: true`, each in one request; a successful action clears the batch and closes the open diff. A conflicted file cannot join a batch, and a modified click on it does nothing. In the compact layout a modified click keeps the list mounted so the bar stays reachable. The row controls, section controls, and the diff header trash control keep their single-file behavior.
 
@@ -394,6 +397,7 @@ Every command runs with `LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS
 | AC-144 | The session view strip shows Chat, Trajectory, and Git, and choosing Git renders the same Changes, History, and Stashes body in the full session column, with no trip through the right sidebar. |
 | AC-145 | While the Git view is on screen it hides the message composer and the statistics pills that sit in it, and gives the body the full column; Chat and Trajectory keep the composer, and a draft typed in Chat survives the switch. |
 | AC-146 | A mounted Git view refreshes on the 8-second poll and on window focus, and stops both when another view replaces it. A keyboard command acts on the surface that is on screen, and closing one surface does not unbind the other. |
+| AC-147 | Installing the bundle disables the built-in Git rows `worktree`, `tool-worktree`, `forge`, `forge-github`, `forge-session`, and `forge-panel`, so the session view strip shows no change request tab, the New Session row shows no branch or worktree option, and the agent has no `create_worktree` tool. `dsh --profile <name> --dump-config` marks each row `disabled: true` under `patched by dsh-git-desk`, and `workspace-changes` plus `ui-deliverables` stay active. |
 
 ## 14. Security and privacy
 
@@ -714,6 +718,7 @@ These were open during design and are decided for 0.6.0.
 
 ## 23. Changelog
 
+- 2026-12-05: 0.31.0. Installing the bundle now turns off the Harness's own Git rows, so this panel is the only source-control surface: `worktree`, `tool-worktree`, `forge`, `forge-github`, `forge-session`, and `forge-panel`. The disables ride the bundle's own `cordis.patch.yml`, so no profile file is edited by hand and the behavior ships with the package. The change request panel, the New Session branch and worktree option, and the `create_worktree` tool are no longer mounted. `workspace-changes` was taken out of the list after a live recompose left `ui-deliverables` pending on its service, which also stops the file-deliverable cards. Verified by composing the profile with `dsh --profile web --dump-config`: every target row reads `disabled: true` under a `patched by dsh-git-desk` comment, and the composition logs no warning for these targets. A live `plugin_manager set_plugin` on `include:dsh-git-desk` applied the patch to the running app with no profile write and no warnings, and a fresh page showed the hero without the branch text or worktree checkbox. Typecheck, build, and 104 tests pass unchanged; the patch is composition metadata, not code.
 - 2026-12-05: 0.30.0. Git joins Chat and Trajectory as a Conversation view tab, so the full Changes, History, and Stashes body opens in the session column without the right sidebar. The sidebar tab, its title, the header button, and the Start-guide card are unchanged, and both surfaces share one body. The view is marked as a composer-overlay view, so the shell gives it the full column; while it is mounted the stylesheet hides the composer, which a Git workbench does not use, and the view's clearance collapses with it. Only the sidebar surface reports visibility, the view polls only while it is selected, and commands resolve against the visible surface because both can be mounted at once. Covered by two client cases; typecheck, build, and 104 tests pass. Checked in the running Web GUI: the third tab rendered the panel full width, selecting a file drew its diff, the composer disappeared on the Git tab and returned on Chat and Trajectory, and no Git request ran while Chat was selected.
 - 2026-12-03: 0.29.0. A file diff starts its two blob reads and its zero-context patch together instead of stacking three Git commands, and the client keeps up to twelve viewed diffs, each at most 12,000 lines. Revisiting a file paints the stored diff and revalidates it with one request; a write invalidates the entry. Typecheck, build, and 102 tests pass.
 
@@ -768,6 +773,7 @@ Status is partial: the core flows work, and the remaining gaps are named rather 
 | Bundle install and host channel | Done. The bundle is installed in the `web` profile and the host row is active. |
 | Right-sidebar tab type and Start-guide card | Done. The client registers the type, body, and title; the compact and wide layouts are tested. |
 | Conversation view tab and composer opt-out | Done in 0.30.0. The client registers the `conversation.view` entry, the view renders the shared body with the full column, and the stylesheet hides the composer while it is mounted. Seen in the running Web GUI; the composer returned on Chat and Trajectory. |
+| Built-in Git rows disabled on install | Done in 0.31.0. The bundle patch disables `worktree`, `tool-worktree`, and the four forge rows; `workspace-changes` stays for `ui-deliverables`. Verified in a fresh composition with `dsh --profile web --dump-config` and applied live with `plugin_manager`; a fresh page showed no branch text or worktree option. |
 | Status, groups, counts, untracked files | Done. Covered by the host integration run. |
 | Full-file split diff, paired rows, word highlights | Done. Covered by the host run and the client bundle run. |
 | Diff syntax colors | Done in the client bundle test and the build. The live panel was not re-checked in the running app. |

@@ -46,6 +46,8 @@ dsh plugin --profile web add link:$PWD
 
 The install adds the bundle to `dsh.profile.bundles`, so DeepSeek Harness loads it at boot. Restart the app so the host half loads, then reload the window for the client bundle. If the tab is still missing, check that `dsh-git-desk` is listed under **Plugins > Installed** and that the running app uses the profile you installed into.
 
+The install also turns off the Harness rows that ship their own Git surfaces, so this panel is the only one: the experimental change request bundle (change request panel, reviews, local changes view, and the New worktree option) and the worktree tool. This rides the plugin's own `cordis.patch.yml`, so nothing is edited by hand. The patch composes after those bundles because an install appends to the end of the profile; a profile that later adds one of those bundles after this plugin keeps that row and the loader logs a warning. The per-turn changed-files card stays: its recorder is also the service the file-deliverable cards need.
+
 ## Open the panel
 
 Git is a tab in the session view strip beside **Chat** and **Trajectory**, so it opens full width without the right sidebar. While that tab is open the message composer is hidden, because the panel is a workbench rather than a place to type; Chat is one tab away. The same panel also opens in the right sidebar from the Git button in the session header, from the **Git changes** card in the Start guide, or from the sidebar tab strip; pressing the header button again collapses the column.

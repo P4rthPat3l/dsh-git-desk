@@ -2,3 +2,29 @@
     - id: dsh-git-desk
       name: 'dsh-git-desk'
       config: {}
+# One source-control surface: turn off the Harness rows that ship their own Git
+# UI and Git actions, so this panel is the only one. Each target must exist in a
+# layer composed before this bundle; a profile that adds one of these bundles
+# after this plugin keeps that row and only logs a warning.
+#
+# workspace-changes stays on: ui-deliverables requires its service, so disabling
+# it also stops the file-deliverable cards, which are not a Git feature. It only
+# records the per-turn file summary the conversation card reads.
+- id: worktree
+  name: '@deepseek-ai/dsh-experimental-worktree'
+  disabled: true
+- id: tool-worktree
+  name: '@deepseek-ai/dsh-experimental-tool-worktree'
+  disabled: true
+- id: forge
+  name: '@deepseek-ai/dsh-experimental-forge'
+  disabled: true
+- id: forge-github
+  name: '@deepseek-ai/dsh-experimental-forge-github'
+  disabled: true
+- id: forge-session
+  name: '@deepseek-ai/dsh-experimental-forge-session'
+  disabled: true
+- id: forge-panel
+  name: '@deepseek-ai/dsh-experimental-client-ui-forge'
+  disabled: true
