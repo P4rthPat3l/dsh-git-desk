@@ -353,7 +353,12 @@ async function renderPanel(t, options = {}) {
       await new Promise((resolve) => setTimeout(resolve, options.statusDelayMs));
     }
     if (endpoint === 'status') return snapshot(payload);
-    if (endpoint === 'diff') return options.diff === undefined ? emptyDiff(payload) : options.diff(payload);
+    if (endpoint === 'diff') {
+      if (options.diffDelayMs !== undefined) {
+        await new Promise((resolve) => setTimeout(resolve, options.diffDelayMs));
+      }
+      return options.diff === undefined ? emptyDiff(payload) : options.diff(payload);
+    }
     if (endpoint === 'branches') return { branches };
     if (endpoint === 'deleteBranch') {
       if (options.deleteError === true && payload.force !== true) {
@@ -536,6 +541,38 @@ test('AC-079: a stored pick wins, and the Session checkout is the fallback', asy
   });
   const fallbackPick = fallback.container.querySelector('.gitp-repo-pick .gitp-branch-name');
   assert.equal(fallbackPick?.textContent, 'b', 'with no stored pick the Session checkout wins over the first');
+});
+
+test('a revisited diff paints from cache and revalidates once', async (t) => {
+  const panel = await renderPanel(t, {
+    entries: [statusEntry('a.txt'), statusEntry('b.txt')],
+    diffDelayMs: 120,
+  });
+  await until(() => panel.container.querySelectorAll('.gitp-filerow').length === 2, 'the rows render');
+  const rows = () => [...panel.container.querySelectorAll('.gitp-filerow')];
+  rows()[0].click();
+  await until(
+    () => (panel.container.querySelector('.gitp-diff-path')?.textContent ?? '').includes('a.txt'),
+    'a.txt renders',
+  );
+  rows()[1].click();
+  await until(
+    () => (panel.container.querySelector('.gitp-diff-path')?.textContent ?? '').includes('b.txt'),
+    'b.txt renders',
+  );
+  const before = panel.calls.filter((entry) => entry.endpoint === 'diff').length;
+  const started = Date.now();
+  rows()[0].click();
+  await until(
+    () => (panel.container.querySelector('.gitp-diff-path')?.textContent ?? '').includes('a.txt'),
+    'the cached a.txt renders',
+  );
+  assert.ok(Date.now() - started < 100, 'the cached diff paints before the delayed response');
+  await until(
+    () => panel.calls.filter((entry) => entry.endpoint === 'diff').length === before + 1,
+    'the revisit revalidates once',
+  );
+  assert.equal(panel.calls.filter((entry) => entry.endpoint === 'diff').length, before + 1);
 });
 
 test('a reopen paints the cached list and refreshes without rediscovering', async (t) => {

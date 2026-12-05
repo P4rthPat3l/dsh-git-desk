@@ -3,7 +3,7 @@ id: FEAT-001
 title: Git integration
 status: active
 implementation_status: shipped_unverified
-version: 0.28.0
+version: 0.29.0
 owners: [Parth Patel]
 created: 2026-11-09
 last_updated: 2026-12-03
@@ -124,7 +124,7 @@ sequenceDiagram
 ## 9. Data flow
 
 - The working directory comes from the host `workingDirectory` service for the session, never from the client.
-- The client keeps the last status, repository list, and checkout for the current workspace and Session directory, so a reopen paints before the host answers. Every write returns a fresh snapshot, and the visible tab refreshes on an 8-second poll and on window focus. The host keeps no cache and has no filesystem watch.
+- The client keeps the last status, repository list, and checkout for the current workspace and Session directory, plus a bounded list of viewed diffs, so a reopen and a revisit paint before the host answers. Every write returns a fresh snapshot, the write generation invalidates the stored diffs, and the visible tab refreshes on an 8-second poll and on window focus. The host keeps no cache and has no filesystem watch.
 - The client keeps only view state: selection and section, group collapse, diff layout, scroll position, draft message, and the branch draft. Block state comes from the host snapshot.
 - The host returns the three file versions (`HEAD`, `Staged`, `Local`). The client aligns them for display and derives block ranges. The rendered diff is never a window around a change.
 - Commit drafts are client state until commit. A draft must survive panel navigation in memory, not in the session log.
@@ -436,7 +436,9 @@ Every command runs with `LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS
 
 The panel keeps the last snapshot, repository list, and checkout in memory, keyed by workspace and Session working directory, and paints them on the next mount while the refresh runs, so reopening it does not wait for Git. A status answer only enters that cache for the view it was read for, so a cd cannot reuse the previous checkout's answer. The 8-second poll and the window-focus refresh run only while the tab is visible.
 
-The host reads one status in waves rather than one command at a time: the Session checkout, the repository list, and the workspace root start together, and the status, both numstat lists, and the ref state start together. Repository discovery reads each candidate's Git directory in a bounded wave of four. Diff parsing happens on the host. The client virtualizes above 2,000 rows. Log pages 100 commits at a time. Images and large binary content are never loaded for a diff.
+A file diff is cached the same way, keyed by the file, side, write generation, and the file's status entry, up to twelve payloads and 12,000 lines each. Revisiting a file paints the stored diff and revalidates it with one request; a larger diff is always read.
+
+The host reads one status in waves rather than one command at a time: the Session checkout, the repository list, and the workspace root start together, and the status, both numstat lists, and the ref state start together. A file diff starts its two blob reads and its zero-context patch together, so it costs one wave instead of three commands in a row. Repository discovery reads each candidate's Git directory in a bounded wave of four. Diff parsing happens on the host. The client virtualizes above 2,000 rows. Log pages 100 commits at a time. Images and large binary content are never loaded for a diff.
 
 Syntax colors arrive in a lazy chunk. `client.js` gained the loader, the extension table, and the token renderer, and none of the grammar code: the CodeMirror grammars are in `client.highlight.js`, fetched the first time a diff needs them and kept for the page. Parsing is one Lezer pass per side, cached per diff object, and a side over 4,000 lines or 200,000 characters is never parsed. The split matches the one `dsh-files-desk` uses for its editor.
 
@@ -708,7 +710,9 @@ These were open during design and are decided for 0.6.0.
 
 ## 23. Changelog
 
-- 2026-12-03: checking Amend loads the last commit's message, title and body, into the message field so an amend starts from the message being rewritten. The host reads it with a new `headMessage` endpoint, the field stays editable, and unchecking puts back the draft the field replaced. Covered by one host case and one client case; typecheck, build, and 101 tests pass. Checked in the running Web GUI: the box filled with the last commit message, stayed editable, and an untick restored the draft.
+- 2026-12-03: 0.29.0. A file diff starts its two blob reads and its zero-context patch together instead of stacking three Git commands, and the client keeps up to twelve viewed diffs, each at most 12,000 lines. Revisiting a file paints the stored diff and revalidates it with one request; a write invalidates the entry. Typecheck, build, and 102 tests pass.
+
+- 2026-12-03: 0.29.0. Checking Amend loads the last commit's message, title and body, into the message field so an amend starts from the message being rewritten. The host reads it with a new `headMessage` endpoint, the field stays editable, and unchecking puts back the draft the field replaced. Covered by one host case and one client case; typecheck, build, and 101 tests pass. Checked in the running Web GUI: the box filled with the last commit message, stayed editable, and an untick restored the draft.
 
 - 2026-12-03: 0.28.0. Opening the tab no longer repeats discovery and status. The panel paints the last snapshot, repository list, and checkout on mount and refreshes in the background; the host reads the checkout, repository list, workspace root, status, numstat, and ref state in waves, and the 8-second poll runs only while the tab is visible. A live first open took 2.46 s on the old host with one request, and a reopen took 109 ms. Typecheck, build, and 99 tests pass.
 

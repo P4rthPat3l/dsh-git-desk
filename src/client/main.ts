@@ -6009,6 +6009,71 @@ function panelViewKey(workspaceId: string, sessionDir: string, repoRoot: string)
   return workspaceId + '\0' + sessionDir + '\0' + repoRoot;
 }
 
+/** The diff payloads the panel has already read, newest last. */
+const DIFF_CACHE_LIMIT = 12;
+const DIFF_CACHE_MAX_LINES = 12_000;
+const diffCache = new Map<string, DiffPayload>();
+
+/**
+ * Name one diff request, including the file state it was read against.
+ * @param workspaceId the workspace.
+ * @param repoRoot the checkout.
+ * @param selection the selected file and side.
+ * @param entry the file's status entry, when the list has one.
+ * @param nonce the write generation.
+ * @returns the cache key.
+ */
+function diffCacheKey(
+  workspaceId: string,
+  repoRoot: string,
+  selection: FileSelection,
+  entry: StatusEntry | undefined,
+  nonce: number,
+): string {
+  const state =
+    entry === undefined
+      ? ''
+      : entry.index +
+        entry.worktree +
+        String(entry.add) +
+        ':' +
+        String(entry.del) +
+        ':' +
+        String(entry.stagedAdd) +
+        ':' +
+        String(entry.stagedDel);
+  return [workspaceId, repoRoot, selection.side, selection.path, selection.commit ?? '', String(nonce), state].join('\0');
+}
+
+/**
+ * Read one cached diff and mark it fresh in the map.
+ * @param key the cache key.
+ * @returns the diff, or null.
+ */
+function readDiffCache(key: string): DiffPayload | null {
+  const found = diffCache.get(key);
+  if (found === undefined) return null;
+  diffCache.delete(key);
+  diffCache.set(key, found);
+  return found;
+}
+
+/**
+ * Keep one diff, dropping the oldest when the cache is full.
+ * @param key the cache key.
+ * @param diff the payload.
+ */
+function writeDiffCache(key: string, diff: DiffPayload): void {
+  if (diff.left.length + diff.right.length > DIFF_CACHE_MAX_LINES) return;
+  diffCache.delete(key);
+  diffCache.set(key, diff);
+  while (diffCache.size > DIFF_CACHE_LIMIT) {
+    const oldest = diffCache.keys().next().value;
+    if (oldest === undefined) break;
+    diffCache.delete(oldest);
+  }
+}
+
 interface GitPanelProps {
   call: Call;
   t: Translator;
@@ -6375,15 +6440,23 @@ function GitPanel({ call, t, useWorkspaces, useSessions, sessionId, useTabInfo, 
       setDiff(null);
       return;
     }
+    const entry = snapshot?.entries?.find((item) => item.path === selection.path);
+    const cacheKey = diffCacheKey(workspaceId, repoRoot ?? '', selection, entry, diffNonce);
+    // A diff the panel already read paints now; the request below refreshes
+    // it without making the user look at an empty pane.
+    const cachedDiff = readDiffCache(cacheKey);
+    if (cachedDiff !== null) setDiff(cachedDiff);
     const controller = new AbortController();
-    setDiffLoading(true);
+    setDiffLoading(cachedDiff === null);
     call(
       'diff',
       { workspaceId: workspaceId, repo: repoRoot, path: selection.path, side: selection.side },
       controller.signal,
     )
       .then((result) => {
-        if (!controller.signal.aborted) setDiff(result);
+        if (controller.signal.aborted) return;
+        writeDiffCache(cacheKey, result);
+        setDiff(result);
       })
       .catch((event: unknown) => {
         const failure = failureOf(event);
@@ -6405,7 +6478,8 @@ function GitPanel({ call, t, useWorkspaces, useSessions, sessionId, useTabInfo, 
       return;
     }
     if (selection !== null && selection.side === next.side && selection.path === next.path) return;
-    setDiff(null);
+    const entry = snapshot?.entries?.find((item) => item.path === next.path);
+    setDiff(readDiffCache(diffCacheKey(workspaceId, repoRoot ?? '', next, entry, diffNonce)));
     setSelection(next);
   }
 

@@ -189,19 +189,25 @@ async function readWorktree(runtime, root, value) {
 async function readPair(runtime, root, options) {
     const value = repoPath(root, options.path);
     if (options.side === 'staged') {
-        const left = await readBlob(runtime, root, `HEAD:${value.path}`);
-        const right = await readBlob(runtime, root, `:${value.path}`);
+        const [left, right] = await Promise.all([
+            readBlob(runtime, root, `HEAD:${value.path}`),
+            readBlob(runtime, root, `:${value.path}`),
+        ]);
         return { left, right, path: value.path };
     }
     if (options.side === 'unstaged') {
-        const left = await readBlob(runtime, root, `:${value.path}`);
-        const right = await readWorktree(runtime, root, value.path);
+        const [left, right] = await Promise.all([
+            readBlob(runtime, root, `:${value.path}`),
+            readWorktree(runtime, root, value.path),
+        ]);
         return { left, right, path: value.path };
     }
     if (options.side === 'conflict') {
-        const left = await readBlob(runtime, root, `:2:${value.path}`);
-        const right = await readBlob(runtime, root, `:3:${value.path}`);
-        const worktree = await readWorktree(runtime, root, value.path);
+        const [left, right, worktree] = await Promise.all([
+            readBlob(runtime, root, `:2:${value.path}`),
+            readBlob(runtime, root, `:3:${value.path}`),
+            readWorktree(runtime, root, value.path),
+        ]);
         return { left, right, worktree, path: value.path };
     }
     if (options.side === 'log') {
@@ -210,10 +216,12 @@ async function readPair(runtime, root, options) {
         if (!/^[0-9a-f]{4,64}$/i.test(commit)) {
             throw new GitError('git/invalid-commit', 'A commit hash is required.');
         }
-        const left = parent !== '' && /^[0-9a-f]{4,64}$/i.test(parent)
-            ? await readBlob(runtime, root, `${parent}:${value.path}`)
-            : { text: '', missing: true, binary: false, size: 0 };
-        const right = await readBlob(runtime, root, `${commit}:${value.path}`);
+        const [left, right] = await Promise.all([
+            parent !== '' && /^[0-9a-f]{4,64}$/i.test(parent)
+                ? readBlob(runtime, root, `${parent}:${value.path}`)
+                : Promise.resolve({ text: '', missing: true, binary: false, size: 0 }),
+            readBlob(runtime, root, `${commit}:${value.path}`),
+        ]);
         return { left, right, path: value.path };
     }
     throw new GitError('git/invalid-side', 'Unknown diff side.');
@@ -699,7 +707,11 @@ export async function status(runtime, root) {
  * @returns the diff payload.
  */
 export async function diff(runtime, root, options) {
-    const pair = await readPair(runtime, root, options);
+    // The patch and the two file versions are independent reads, so one wave
+    // costs one Git command instead of three in a row.
+    const normalized = repoPath(root, options.path).path;
+    const patchText = options.side === 'conflict' ? Promise.resolve('') : patchFor(runtime, root, options, normalized);
+    const [pair, patch] = await Promise.all([readPair(runtime, root, options), patchText]);
     const labels = options.side === 'staged'
         ? { left: 'HEAD', right: 'Staged' }
         : options.side === 'unstaged'
@@ -759,7 +771,7 @@ export async function diff(runtime, root, options) {
     }
     const left = splitLines(pair.left.text);
     const right = splitLines(pair.right.text);
-    let hunks = parseHunks(await patchFor(runtime, root, options, pair.path));
+    let hunks = parseHunks(patch);
     if (hunks.length === 0 && pair.left.missing && !pair.right.missing) {
         hunks = [{ oldStart: 0, oldCount: 0, newStart: 1, newCount: right.lines.length }];
     }
