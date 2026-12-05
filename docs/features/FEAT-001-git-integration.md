@@ -3,10 +3,10 @@ id: FEAT-001
 title: Git integration
 status: active
 implementation_status: shipped_unverified
-version: 0.29.0
+version: 0.30.0
 owners: [Parth Patel]
 created: 2026-11-09
-last_updated: 2026-12-03
+last_updated: 2026-12-05
 last_verified_commit: none
 ---
 
@@ -18,11 +18,11 @@ One sentence: a Git workspace inside DeepSeek Harness for reviewing, staging, co
 
 | Field | Value |
 | --- | --- |
-| Surface | Harness right sidebar tab, plus dialogs |
+| Surface | Harness right sidebar tab and a Conversation view tab, plus dialogs |
 | Actors | Developer using the harness |
-| Entry point | The Git button in the session header, or the **Git changes** card in the right sidebar Start guide |
+| Entry point | The **Git** tab beside Chat and Trajectory, the Git button in the session header, or the **Git changes** card in the right sidebar Start guide |
 | Primary outcome | Review the agent's diff, then commit or stash exactly what was chosen |
-| State | Host and client implemented. Installed in the `web` profile. The client is a right-sidebar tab type and loads on the next window reload. History offers undo, revert, cherry-pick, and reset from a commit menu. Hunk stash, a three-pane merge, and history rewriting beyond those four actions are deferred. |
+| State | Host and client implemented. Installed in the `web` profile. The client is a right-sidebar tab type and a Conversation view, and loads on the next window reload. History offers undo, revert, cherry-pick, and reset from a commit menu. Hunk stash, a three-pane merge, and history rewriting beyond those four actions are deferred. |
 | Mockup | [`../../mockup/index.html`](../../mockup/index.html) |
 | Implementation | [`../implementation.md`](../implementation.md) |
 | Brief | [`../design-brief.md`](../design-brief.md) |
@@ -239,7 +239,7 @@ Every command runs with `LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS
 | `dsh-git/src/host/lib/git.ts` | Implemented | Repository discovery, status, diff, block writes, branch create, checkout, and delete, commit, file discard, sync, log, stash, conflicts |
 | `dsh-git/src/host/lib/rpc.ts` | Implemented | Endpoint dispatch, repository validation, workspace resolution |
 | `dsh-git/src/host/lib/http.ts` | Implemented | Authenticated JSON envelope |
-| `dsh-git/client.js` | Implemented | Right-tab body and title, session header button, repository picker, session auto-open, branch menu and new-branch dialog, Start-guide card, compact and wide layouts, split and unified diff, dialogs, locales, styles |
+| `dsh-git/client.js` | Implemented | Right-tab body and title, Conversation view tab, session header button, repository picker, session auto-open, branch menu and new-branch dialog, Start-guide card, compact and wide layouts, split and unified diff, dialogs, locales, styles |
 | `dsh-git/client.highlight.js` | Implemented | Lazy chunk with the CodeMirror grammars and the Lezer tag to token-class mapping |
 | `dsh-git/src/client/highlight-host.ts` | Implemented | Extension table, lazy chunk loader, and the per-diff token hook |
 | `dsh-git/src/client/highlight/entry.ts` | Implemented | The chunk: parser cache, tag highlighter, per-line token builder |
@@ -280,6 +280,7 @@ Every command runs with `LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS
 - BR-030. The AI message request carries the Session id as a routing field. It identifies the request to a provider that keeps a session affinity, such as OpenCode Go, and never adds conversation content: the prompt stays the staged patch and the recent subjects.
 - BR-029. A diff line is colored by the CodeMirror grammar for its file suffix, through the host's `--shiki-*` palette, so a file reads the same here and in the Files editor. The grammars live in a lazy chunk: the first paint is plain and the colors arrive when the chunk loads. An unknown or extensionless file, the conflict and binary views, and either side over 4,000 lines or 200,000 characters stay plain. Colors never change a row's text, and the word-diff background keeps the token colors of the changed range.
 - BR-031. Deleting a local branch requires `confirm: true`. The host refuses the current branch, a branch another worktree holds, and every delete while a merge, rebase, revert, or cherry-pick is in progress. A safe delete runs `git branch -d`; when Git reports the branch is not fully merged the host refuses with `git/branch-unmerged` and deletes only after a second request with `force: true`, which runs `git branch -D`. Remote branches are not offered.
+- BR-033. The panel opens in two places: the right sidebar tab and a Conversation view tab beside Chat and Trajectory. Both mount the same body; the view fills the session column and, because a Git workbench is not a place to type, hides the composer that the shell floats over every view while it is mounted. The draft and the other views are untouched, and the sidebar surface keeps reporting its visibility to the session header button. A keyboard command acts on a surface that is on screen, and its entry disappears when that surface unmounts.
 - BR-028. The Changes list can select several files. A plain click selects one and collapses the batch; Cmd-click, Ctrl-click, or Ctrl/Cmd+Space toggles one; Shift-click or Shift+Space selects the inclusive range inside one section, following the active filter. Changing the filter clears the batch. A batch bar appears at two or more selected files and offers Stage, Unstage, Discard, and Clear. Stage sends every selected unstaged path, Unstage every selected staged path, and Discard the unique selected paths with `confirm: true`, each in one request; a successful action clears the batch and closes the open diff. A conflicted file cannot join a batch, and a modified click on it does nothing. In the compact layout a modified click keeps the list mounted so the bar stays reachable. The row controls, section controls, and the diff header trash control keep their single-file behavior.
 
 ## 13. Acceptance criteria
@@ -390,6 +391,9 @@ Every command runs with `LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS
 | AC-141 | Delete confirms by branch name; Cancel sends no request, and the confirm sends `deleteBranch` with `confirm: true` and `force: false` and shows the deleted toast. |
 | AC-142 | An unmerged refusal opens a second confirm; confirming sends `force: true` and shows the toast. |
 | AC-143 | Checking Amend fills the message field with the full message of the last commit, body included, and the field stays editable. Unchecking while the field still holds that message puts back the draft it replaced; an edited message stays. |
+| AC-144 | The session view strip shows Chat, Trajectory, and Git, and choosing Git renders the same Changes, History, and Stashes body in the full session column, with no trip through the right sidebar. |
+| AC-145 | While the Git view is on screen it hides the message composer and the statistics pills that sit in it, and gives the body the full column; Chat and Trajectory keep the composer, and a draft typed in Chat survives the switch. |
+| AC-146 | A mounted Git view refreshes on the 8-second poll and on window focus, and stops both when another view replaces it. A keyboard command acts on the surface that is on screen, and closing one surface does not unbind the other. |
 
 ## 14. Security and privacy
 
@@ -434,7 +438,7 @@ Every command runs with `LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS
 
 ## 17. Performance
 
-The panel keeps the last snapshot, repository list, and checkout in memory, keyed by workspace and Session working directory, and paints them on the next mount while the refresh runs, so reopening it does not wait for Git. A status answer only enters that cache for the view it was read for, so a cd cannot reuse the previous checkout's answer. The 8-second poll and the window-focus refresh run only while the tab is visible.
+The panel keeps the last snapshot, repository list, and checkout in memory, keyed by workspace and Session working directory, and paints them on the next mount while the refresh runs, so reopening it does not wait for Git. A status answer only enters that cache for the view it was read for, so a cd cannot reuse the previous checkout's answer. The 8-second poll and the window-focus refresh run only while the tab is visible, and only while the Git view is the selected view; switching away unmounts it and stops both.
 
 A file diff is cached the same way, keyed by the file, side, write generation, and the file's status entry, up to twelve payloads and 12,000 lines each. Revisiting a file paints the stored diff and revalidates it with one request; a larger diff is always read.
 
@@ -710,6 +714,7 @@ These were open during design and are decided for 0.6.0.
 
 ## 23. Changelog
 
+- 2026-12-05: 0.30.0. Git joins Chat and Trajectory as a Conversation view tab, so the full Changes, History, and Stashes body opens in the session column without the right sidebar. The sidebar tab, its title, the header button, and the Start-guide card are unchanged, and both surfaces share one body. The view is marked as a composer-overlay view, so the shell gives it the full column; while it is mounted the stylesheet hides the composer, which a Git workbench does not use, and the view's clearance collapses with it. Only the sidebar surface reports visibility, the view polls only while it is selected, and commands resolve against the visible surface because both can be mounted at once. Covered by two client cases; typecheck, build, and 104 tests pass. Checked in the running Web GUI: the third tab rendered the panel full width, selecting a file drew its diff, the composer disappeared on the Git tab and returned on Chat and Trajectory, and no Git request ran while Chat was selected.
 - 2026-12-03: 0.29.0. A file diff starts its two blob reads and its zero-context patch together instead of stacking three Git commands, and the client keeps up to twelve viewed diffs, each at most 12,000 lines. Revisiting a file paints the stored diff and revalidates it with one request; a write invalidates the entry. Typecheck, build, and 102 tests pass.
 
 - 2026-12-03: 0.29.0. Checking Amend loads the last commit's message, title and body, into the message field so an amend starts from the message being rewritten. The host reads it with a new `headMessage` endpoint, the field stays editable, and unchecking puts back the draft the field replaced. Covered by one host case and one client case; typecheck, build, and 101 tests pass. Checked in the running Web GUI: the box filled with the last commit message, stayed editable, and an untick restored the draft.
@@ -762,6 +767,7 @@ Status is partial: the core flows work, and the remaining gaps are named rather 
 | --- | --- |
 | Bundle install and host channel | Done. The bundle is installed in the `web` profile and the host row is active. |
 | Right-sidebar tab type and Start-guide card | Done. The client registers the type, body, and title; the compact and wide layouts are tested. |
+| Conversation view tab and composer opt-out | Done in 0.30.0. The client registers the `conversation.view` entry, the view renders the shared body with the full column, and the stylesheet hides the composer while it is mounted. Seen in the running Web GUI; the composer returned on Chat and Trajectory. |
 | Status, groups, counts, untracked files | Done. Covered by the host integration run. |
 | Full-file split diff, paired rows, word highlights | Done. Covered by the host run and the client bundle run. |
 | Diff syntax colors | Done in the client bundle test and the build. The live panel was not re-checked in the running app. |

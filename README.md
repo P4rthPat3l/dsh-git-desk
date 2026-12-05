@@ -48,7 +48,7 @@ The install adds the bundle to `dsh.profile.bundles`, so DeepSeek Harness loads 
 
 ## Open the panel
 
-Press the Git button in the session header. The tab opens in the right sidebar; press the button again to collapse the column. The same tab is on the **Git changes** card in the Start guide and in the tab strip.
+Git is a tab in the session view strip beside **Chat** and **Trajectory**, so it opens full width without the right sidebar. While that tab is open the message composer is hidden, because the panel is a workbench rather than a place to type; Chat is one tab away. The same panel also opens in the right sidebar from the Git button in the session header, from the **Git changes** card in the Start guide, or from the sidebar tab strip; pressing the header button again collapses the column.
 
 The panel belongs to the session. Switching sessions shows that session's checkout, and a session started with a worktree shows the worktree, marked **Worktree**. When the workspace holds several repositories, the header picker scopes changes, history, stashes, and sync to one of them.
 

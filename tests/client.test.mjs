@@ -145,6 +145,7 @@ test('AC-002: apply registers the tab type, slots, and four commands', async () 
     'sidebar.right.pane.tab.title',
     'conversation.session.header.utilities',
     'conversation.hero.options',
+    'conversation.view',
     'settings.section',
     'settings.section.icon',
   ]) {
@@ -186,7 +187,90 @@ test('AC-003: the tab body renders the panel root', async () => {
   );
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.notEqual(container.querySelector('.gitp-root'), null, 'the panel root renders');
+  assert.equal(container.querySelector('.gitp-root.is-view'), null, 'the sidebar body is not a view surface');
   root.unmount();
+});
+
+test('the conversation view renders the panel above the composer band', async () => {
+  const { dom, module, ctx, slotRegistrations } = await loadBundle();
+  module.apply(ctx);
+  const view = slotRegistrations.find(
+    (entry) => entry.spec.name === 'conversation.view' && entry.spec.id === 'git',
+  );
+  assert.notEqual(view, undefined, 'the Git conversation view is registered');
+  assert.equal(view.spec.order, 20, 'the Git tab follows Chat and Trajectory');
+  assert.equal(typeof view.spec.label, 'function');
+
+  const React = nodeRequire('react');
+  const { createRoot } = nodeRequire('react-dom/client');
+  const container = dom.window.document.createElement('div');
+  dom.window.document.body.append(container);
+  const root = createRoot(container);
+  root.render(
+    React.createElement(view.component, {
+      ...view.spec.inject('session-1'),
+      t: (key) => key,
+      sessionId: 'session-1',
+      useSessions: (selector) => selector({ byId: { 'session-1': { cwd: '/tmp' } } }),
+      useWorkspaces: (selector) => selector({ items: [] }),
+    }),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const panel = container.querySelector('.gitp-root');
+  assert.notEqual(panel, null, 'the panel root renders in the view');
+  assert.ok(panel.classList.contains('is-view'), 'the view surface is marked');
+  assert.notEqual(
+    panel.getAttribute('data-conversation-composer-overlay'),
+    null,
+    'the shell gives the view the full column and floats the composer',
+  );
+  root.unmount();
+});
+
+test('a command stays bound while the other Git surface is mounted', async () => {
+  const { dom, module, ctx, slotRegistrations, commands } = await loadBundle();
+  module.apply(ctx);
+  const body = slotRegistrations.find(
+    (entry) => entry.spec.name === 'sidebar.right.pane.tab' && entry.spec.key === 'dsh-git',
+  );
+  const view = slotRegistrations.find(
+    (entry) => entry.spec.name === 'conversation.view' && entry.spec.id === 'git',
+  );
+  const React = nodeRequire('react');
+  const { createRoot } = nodeRequire('react-dom/client');
+  const bodyHost = dom.window.document.createElement('div');
+  const viewHost = dom.window.document.createElement('div');
+  dom.window.document.body.append(bodyHost, viewHost);
+  const bodyRoot = createRoot(bodyHost);
+  const viewRoot = createRoot(viewHost);
+  const shared = {
+    t: (key) => key,
+    sessionId: 'session-1',
+    useSessions: (selector) => selector({ byId: { 'session-1': { cwd: '/tmp' } } }),
+    useWorkspaces: (selector) => selector({ items: [] }),
+  };
+  bodyRoot.render(
+    React.createElement(body.component, {
+      ...shared,
+      call: async () => ({}),
+      sidebarRight: ctx.sidebarRight,
+      useTabInfo: () => ({ tab: { id: 'dsh-git', visible: true }, panel: { id: 'pane-1' } }),
+    }),
+  );
+  viewRoot.render(
+    React.createElement(view.component, { ...shared, ...view.spec.inject('session-1') }),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  // The sidebar body closing must not unbind the view that is still on screen.
+  bodyRoot.unmount();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const stageAll = commands.find((command) => command.id === 'git.stageAll');
+  assert.deepEqual(stageAll.resolve(), { status: 'blocked', reason: 'command.nothingToStage' });
+
+  viewRoot.unmount();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(stageAll.resolve(), { status: 'blocked', reason: 'command.openFirst' });
 });
 
 const MAIN_DIR = '/ws';

@@ -1511,6 +1511,17 @@ const CSS = `
 .gitp-root ::-webkit-scrollbar-track,.gitp-root ::-webkit-scrollbar-corner{background:transparent}
 .gitp-root ::-webkit-scrollbar-thumb{background:var(--dsw-alias-scrollbar-bg-l1,var(--dsw-alias-border-l2));border:2px solid transparent;background-clip:content-box;border-radius:8px}
 .gitp-root ::-webkit-scrollbar-thumb:hover{background-color:var(--dsw-alias-scrollbar-hover-l1,var(--dsw-alias-label-tertiary))}
+/* A Conversation view fills the session column, so its content stops above the
+   composer the shell floats at the bottom; the sidebar body has no composer. */
+.gitp-root.is-view{box-sizing:border-box;padding-bottom:calc(var(--dsh-composer-height,152px) + 8px)}
+.gitp-root.is-view .gitp-toast{bottom:calc(var(--dsh-composer-height,152px) + 24px)}
+/* The Git view is a workbench, not a place to type, so it opts out of the
+   composer the shell floats over every Conversation view. The seat stays
+   mounted, so the draft survives a switch, and its ResizeObserver publishes a
+   zero height, which collapses the clearance above. The two attribute markers
+   belong to the conversation shell; if a host update renames them the composer
+   returns and the view's clearance still reserves its space. */
+[data-conversation-scroll]:has(.gitp-root.is-view) > [data-composer-seat]{display:none}
 .gitp-head{display:flex;align-items:center;gap:8px;height:44px;padding:0 8px 0 12px;flex:none;background:var(--dsw-alias-bg-base)}
 .gitp-head-left{display:flex;align-items:center;gap:4px;min-width:0;flex:1}
 .gitp-head-right{display:flex;align-items:center;gap:2px;flex:none}
@@ -6082,44 +6093,50 @@ interface GitPanelProps {
   sessionId: string;
   useTabInfo: UseTabInfo;
   sidebarRight: SidebarRightService;
+  /** Where the panel is mounted: the right sidebar tab or a Conversation view. */
+  surface?: 'sidebar' | 'view';
 }
 
-function GitPanel({ call, t, useWorkspaces, useSessions, sessionId, useTabInfo, sidebarRight }: GitPanelProps) {
+function GitPanel({
+  call, t, useWorkspaces, useSessions, sessionId, useTabInfo, sidebarRight, surface = 'sidebar',
+}: GitPanelProps) {
   const { tab } = useTabInfo();
+  // A Conversation view is mounted only while it is the selected tab, so it is
+  // always on screen. Only the sidebar body feeds the header button's state.
+  const visible = surface === 'view' || tab.visible === true;
   const reportVisible = visibilityOf(sessionId).set;
 
   useEffect(() => {
-    reportVisible(tab.visible === true);
-  }, [reportVisible, tab.visible]);
+    if (surface === 'view') return;
+    reportVisible(visible);
+  }, [reportVisible, surface, visible]);
 
   useEffect(
     () => () => {
-      reportVisible(false);
+      if (surface !== 'view') reportVisible(false);
     },
-    [reportVisible],
+    [reportVisible, surface],
   );
 
-  // Global commands run outside React, so the tab body publishes the
-  // actions it owns while it is mounted. Replaced on every render to see
-  // current staged files and busy flags.
+  // Global commands run outside React, so each mounted surface publishes the
+  // actions it owns. The sidebar tab and the Conversation view can both be
+  // mounted, so a re-render replaces this surface's entry and an unmount
+  // removes only its own.
+  const bridgeOwner = useRef<object>({});
   useEffect(() => {
-    panelBridge = {
-      visible: tab.visible === true,
+    panelBridges.set(bridgeOwner.current, {
+      visible,
       canStageAll: () => unstaged.length > 0 && busy === null,
       stageAll: () => toggleAll('unstaged'),
       canCommit: () => canCommit && busy === null,
       commit: () => doCommit(),
       canWriteMessage: () => staged.length > 0 && busy === null && !aiBusy,
       writeMessage: () => aiWrite(),
+    });
+    return () => {
+      panelBridges.delete(bridgeOwner.current);
     };
   });
-
-  useEffect(
-    () => () => {
-      panelBridge = null;
-    },
-    [],
-  );
 
   const workspaces = useWorkspaces((state) => state.items);
   const session = useSessions((state) => state.byId[sessionId]);
@@ -6374,18 +6391,18 @@ function GitPanel({ call, t, useWorkspaces, useSessions, sessionId, useTabInfo, 
   useEffect(() => {
     if (!workspace || repoRoot === null) return;
     const id = setInterval(() => {
-      if (document.visibilityState === 'visible' && tab.visible === true) loadStatus(undefined, true);
+      if (document.visibilityState === 'visible' && visible) loadStatus(undefined, true);
     }, 8000);
     return () => clearInterval(id);
-  }, [workspace?.workspaceId, repoRoot, loadStatus, tab.visible]);
+  }, [workspace?.workspaceId, repoRoot, loadStatus, visible]);
 
   useEffect(() => {
     const onFocus = () => {
-      if (tab.visible === true) loadStatus(undefined, true);
+      if (visible) loadStatus(undefined, true);
     };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
-  }, [loadStatus, tab.visible]);
+  }, [loadStatus, visible]);
 
   useEffect(() => {
     if (toast === null) return;
@@ -7307,8 +7324,15 @@ function GitPanel({ call, t, useWorkspaces, useSessions, sessionId, useTabInfo, 
     }
   }
 
+  // A Conversation view owns the column, so its content stops above the
+  // floating composer; the sidebar body has no composer to clear.
+  const rootProps = {
+    className: cx('gitp-root', compact && 'is-compact', surface === 'view' && 'is-view'),
+    ...(surface === 'view' ? { 'data-conversation-composer-overlay': '' } : {}),
+  };
+
   if (workspace === null) {
-    return h('div', { className: 'gitp-root' }, h(Empty, {
+    return h('div', rootProps, h(Empty, {
       icon: h(Icon, { path: paths.branch, size: 28 }),
       title: t('empty.noWorkspace'),
       hint: t('empty.noWorkspaceHint'),
@@ -7325,7 +7349,7 @@ function GitPanel({ call, t, useWorkspaces, useSessions, sessionId, useTabInfo, 
 
   return h(
     'div',
-    { className: cx('gitp-root', compact && 'is-compact'), ref: rootRef },
+    { ...rootProps, ref: rootRef },
     h(Header, {
       t,
       workspaceTitle: workspace.title,
@@ -7609,6 +7633,35 @@ function GitTabTitle({ t }: { t: Translator }) {
   );
 }
 
+interface GitViewProps {
+  call: Call;
+  t: Translator;
+  useWorkspaces: StoreHook<WorkspaceState>;
+  useSessions: StoreHook<SessionState>;
+  sessionId: string;
+  sidebarRight: SidebarRightService;
+}
+
+// A Conversation view renders only while it is the selected tab, so this
+// stand-in always reports on screen; the sidebar body keeps its real hook.
+const useMountedTab: UseTabInfo = () => ({
+  tab: { id: GIT_TAB_ID, visible: true },
+  panel: { id: GIT_TAB_ID },
+});
+
+function GitView({ call, t, useWorkspaces, useSessions, sessionId, sidebarRight }: GitViewProps) {
+  return h(GitPanel, {
+    call,
+    t,
+    useWorkspaces,
+    useSessions,
+    sessionId,
+    sidebarRight,
+    surface: 'view',
+    useTabInfo: useMountedTab,
+  });
+}
+
 interface GitHeaderButtonProps {
   sessionId: string;
   sidebarRight: SidebarRightService;
@@ -7749,8 +7802,9 @@ function ColumnResizer({ label, containerRef, columnRef, width, onChange }: Colu
   });
 }
 
-// The actions a mounted Git tab publishes to global commands. Null while
-// no tab body is on screen.
+// The actions a mounted Git surface publishes to global commands, one entry
+// per surface because the sidebar tab and the Conversation view can both be
+// mounted. A command uses the entry that is on screen.
 interface PanelBridge {
   visible: boolean;
   canStageAll: () => boolean;
@@ -7761,7 +7815,7 @@ interface PanelBridge {
   writeMessage: () => void;
 }
 
-let panelBridge: PanelBridge | null = null;
+const panelBridges = new Map<object, PanelBridge>();
 
 interface GitSettingsSectionProps {
   t: Translator;
@@ -7912,10 +7966,13 @@ function gitCommands(ctx: ClientContext, t: Translator): ShortcutCommand[] {
   type Resolution = { status: 'handled'; run: () => void } | { status: 'blocked'; reason: string };
   const blocked = (reason: string): Resolution => ({ status: 'blocked', reason });
   const regions = ['page', 'editable', 'terminal'];
+  // The sidebar tab and the Conversation view can both be mounted, so a
+  // command acts on whichever surface is on screen.
   const panel = (name: (bridge: PanelBridge) => Resolution): Resolution => {
-    const bridge = panelBridge;
-    if (bridge === null || !bridge.visible) return blocked(t('command.openFirst'));
-    return name(bridge);
+    for (const bridge of panelBridges.values()) {
+      if (bridge.visible) return name(bridge);
+    }
+    return blocked(t('command.openFirst'));
   };
   return [
     {
@@ -8093,6 +8150,19 @@ export function apply(ctx: ClientContext): void {
           inject: () => ({ t }),
         },
         GitTabTitle,
+      ),
+    );
+    ctx.slots.inject('conversation.view', () =>
+      ctx.slots.register(
+        {
+          name: 'conversation.view',
+          id: 'git',
+          order: 20,
+          label: () => t('panel'),
+          locale: NS,
+          inject: () => ({ call, sidebarRight: ctx.sidebarRight }),
+        },
+        GitView,
       ),
     );
 }

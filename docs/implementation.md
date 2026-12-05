@@ -1,6 +1,6 @@
 # Implementation notes
 
-The Git bundle is implemented and installed in the `web` profile. The host half is active. The client half is a right-sidebar tab type, contributed to the Host client graph and loaded on the next window reload.
+The Git bundle is implemented and installed in the `web` profile. The host half is active. The client half is a right-sidebar tab type and a Conversation view tab, contributed to the Host client graph and loaded on the next window reload.
 
 Both halves are TypeScript. `src/host/` compiles with `tsc` to `dist/`, which is the package entry; `src/client/` is bundled by esbuild to `client.js` in the harness module-loader format. The wire shapes the two halves exchange live in `src/contract.ts`. `npm run typecheck` checks both projects, `npm test` loads the built bundle in jsdom and the compiled host entry in Node, and `npm run build` produces `dist/` and `client.js`. The built output is committed because the profile links this folder and the harness imports it without a build step.
 
@@ -24,7 +24,7 @@ The package name is `dsh-git-desk`. The source folder stays `dsh-git`. The bundl
 | `src/host/lib/http.ts` | Authenticated `/git-rpc` envelope over `ctx.connection.admit` |
 | `src/host/lib/ai.ts` | One `ctx.llm` call over the staged patch; model comes from `agentDefaultModel` |
 | `dist/` | Compiled host output; the package entry is `dist/host/index.js` |
-| `src/client/main.ts` | Right-sidebar tab body and title, Start-guide card, compact and wide layouts, split and unified diff, commit menu, dialogs, locales, styles |
+| `src/client/main.ts` | Right-sidebar tab body and title, Conversation view tab, Start-guide card, compact and wide layouts, split and unified diff, commit menu, dialogs, locales, styles |
 | `src/client/harness.ts` | The client services the harness injects |
 | `client.js` | Built client bundle in the module-loader format |
 | `scripts/build.mjs` | esbuild bundle and loader wrapper |
@@ -34,11 +34,12 @@ The package name is `dsh-git-desk`. The source folder stays `dsh-git`. The bundl
 
 ## Placement
 
-The Git surface is a right-sidebar tab type, not a global panel.
+The Git surface is a right-sidebar tab type and a Conversation view, not a global panel. Both mount the same `GitPanel`; the view passes `surface: 'view'`.
 
 - `ctx.sidebarRightTabs.register` contributes the type, the guide card, and the tab title.
 - `sidebar.right.pane.tab` supplies the body under the definition id `dsh-git`.
 - `sidebar.right.pane.tab.title` supplies the chip content.
+- `conversation.view` supplies the **Git** tab in the session view strip, after Chat and Trajectory, with the same body in the full session column.
 - The Start guide lists a **Git changes** card. Picking it opens the tab in the right pane.
 - The body reads the current session's workspace from `useSessions` and the workspace registry. The panel is tied to the session, so each project opens its own repository.
 - The type does not contribute to `sidebar.panellist`, so no Git item appears above the Workspace session list.
@@ -369,3 +370,9 @@ Verification: `npm run typecheck` reports no errors, `npm run build` writes `cli
 A file diff now reads the two blobs and the zero-context patch in one wave; previously the patch started only after both blobs resolved, so a file cost three Git commands in a row. The client keeps up to twelve viewed diffs, each at most 12,000 lines, keyed by workspace, checkout, side, path, write generation, and the file's status entry. Selecting a stored diff paints it immediately and sends one revalidation; a stage, unstage, discard, or stash increments the write generation, so the next selection reads fresh content.
 
 Verification: `npm run typecheck` reports no errors, `npm run build` writes `client.js` at 190,325 bytes, and `npm test` reports 102 tests passing, 0 failing. The new client case delays the diff response and asserts a revisit paints the stored diff before that response arrives and sends exactly one revalidation. A live Playwright run against the running Web GUI measured diff requests of 528 to 857 ms before the change with three commands in a row; after the host reload, a revisit painted with no completed request (192 ms for a 26-line diff and 503 ms for 612 lines, both including the click), while a first view of a 1,622-line file spent 1.07 s in the request and about 1.7 s rendering under heavy load. The host half was reloaded through `plugin_manager`; the client half needs a window reload.
+
+## Verified, 0.30.0 Git conversation view
+
+Git is now a `conversation.view` entry beside Chat and Trajectory, so the same panel opens full width in the session column without the right sidebar. The sidebar tab, its title, the session header button, and the Start-guide card are unchanged. The view renders the shared `GitPanel` with `surface: 'view'`, which marks its root `.gitp-root.is-view` and adds `data-conversation-composer-overlay`, the marker the conversation shell reads to give the view the whole column and float the composer over it. A stylesheet rule then hides that composer while the view is mounted: `[data-conversation-scroll]:has(.gitp-root.is-view) > [data-composer-seat]{display:none}`. The seat stays mounted, so a draft typed in Chat survives the switch and returns with it, and its ResizeObserver publishes a zero height, which collapses the view's clearance to 8px. The view polls only while it is the selected tab; switching away unmounts it. Because both surfaces can be mounted, each publishes its own `PanelBridge` into a module-scope map and a command uses the first visible entry; an unmount removes only its own entry.
+
+Verification: `npm run typecheck` reports no errors, `npm run build` writes `client.js` at 191,583 bytes, and `npm test` reports 104 tests passing, 0 failing. Two new client cases render the registered view and assert the view surface markers, and mount both surfaces, unmount the sidebar body, then assert the command still resolves against the view and only reports unbound after the view unmounts. A live Playwright run against the running Web GUI showed the tab strip as Chat, Trajectory, Git; on the Git tab the seat computed `display: none`, the panel filled 824px with 8px of clearance, and selecting `src/client/main.ts` drew its diff; Trajectory and Chat kept the 135px composer; a typed draft came back unchanged after Git and Chat; the 8-second poll sent no request while Chat was selected; and no page errors were raised.
